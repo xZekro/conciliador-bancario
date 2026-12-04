@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { parseInvoices, parseMovements } from '../lib/core/csv';
-	import { reconcile } from '../lib/core/reconcile';
+	import { assign, candidates } from '../lib/core/reconcile';
 	import cartolaDemo from '../lib/data/cartola.csv?raw';
 	import facturasDemo from '../lib/data/facturas.csv?raw';
 
@@ -8,9 +8,18 @@
 	let facturas = $state(facturasDemo);
 	let umbral = $state(80);
 
-	const movs = $derived(parseMovements(cartola).rows);
-	const invs = $derived(parseInvoices(facturas).rows);
-	const res = $derived(reconcile(movs, invs, { autoThreshold: umbral }));
+	const pm = $derived(parseMovements(cartola));
+	const pi = $derived(parseInvoices(facturas));
+	const movs = $derived(pm.rows);
+	const invs = $derived(pi.rows);
+	// Paso caro: solo depende de los datos. Mover el deslizador no lo recalcula.
+	const cands = $derived(candidates(movs, invs));
+	// Paso barato: depende además del umbral.
+	const res = $derived(assign(cands, movs, invs, { autoThreshold: umbral }));
+	const problems = $derived([
+		...pm.errors.map((e) => ({ file: 'Cartola', ...e })),
+		...pi.errors.map((e) => ({ file: 'Facturas', ...e }))
+	]);
 
 	const clp = (n: number) => '$' + n.toLocaleString('es-CL');
 	const mov = (id: string) => movs.find((m) => m.id === id)!;
@@ -39,7 +48,7 @@
 		</p>
 	</header>
 
-	<section class="controls">
+	<section class="controls" aria-label="Datos y umbral">
 		<label>Cartola (CSV) <input type="file" accept=".csv" onchange={(e) => load(e, 'cartola')} /></label>
 		<label>Facturas (CSV) <input type="file" accept=".csv" onchange={(e) => load(e, 'facturas')} /></label>
 		<label>
@@ -47,6 +56,16 @@
 			<input type="range" min="60" max="100" bind:value={umbral} />
 		</label>
 	</section>
+
+	<div class="problems" role="status" aria-live="polite">
+		{#if problems.length > 0}
+			<h2>Filas que no se pudieron leer ({problems.length})</h2>
+			<ul>
+				{#each problems as p}<li><b>{p.file}, línea {p.line}:</b> {p.reason}</li>{/each}
+			</ul>
+		{/if}
+		{#if pm.skipped > 0}<p><small>{pm.skipped} cargo(s) de la cartola se ignoraron: solo se concilian abonos.</small></p>{/if}
+	</div>
 
 	<section class="stats">
 		<div><b>{res.matches.length}</b><span>de {movs.length} abonos propuestos</span></div>
@@ -58,7 +77,13 @@
 	<h2>Conciliaciones propuestas</h2>
 	<div class="table">
 		<table>
-			<thead><tr><th>Abono</th><th>Monto</th><th>Factura(s)</th><th>Puntaje</th><th>Estado</th><th>Por qué</th></tr></thead>
+			<caption class="sr">Conciliaciones propuestas, con puntaje, estado y motivos</caption>
+			<thead>
+				<tr>
+					<th scope="col">Abono</th><th scope="col">Monto</th><th scope="col">Factura(s)</th>
+					<th scope="col">Puntaje</th><th scope="col">Estado</th><th scope="col">Por qué</th>
+				</tr>
+			</thead>
 			<tbody>
 				{#each res.matches as m (m.movementId)}
 					<tr>
@@ -116,5 +141,8 @@
 	.badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
 	.badge.auto { background: #dcf5e4; color: #14663a; }
 	.badge.revisar { background: #fff0c9; color: #7a5200; }
+	.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+	.problems:not(:empty) { background: #fff4f2; border: 1px solid #f0c4bd; border-radius: 10px; padding: 4px 16px 8px; margin-bottom: 16px; }
+	.problems h2 { font-size: 16px; }
 	.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; }
 </style>
