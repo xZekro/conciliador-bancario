@@ -56,12 +56,50 @@ export function nameSimilarity(glosa: string, razonSocial: string): number {
 	return want.filter((t) => have.has(t)).length / want.length;
 }
 
-/** Interpreta montos chilenos: "$1.234.567", "1234567", "1.234.567,00". */
+/**
+ * Interpreta montos en CLP (entero). Formatos aceptados:
+ * - "$1.234.567", "1234567", "-1.000"
+ * - "1.234.567,00" y "1,234,567.00": si hay '.' y ',', el ÚLTIMO separador es el decimal.
+ * - Con un solo tipo de separador: si lo siguen exactamente 3 dígitos es de miles
+ *   ("1.190", "1,190,000"); si lo siguen 1-2 dígitos es decimal ("1190000.00").
+ * Decimales distintos de 0, vacío, sin dígitos o formato dudoso → NaN (nunca se adivina).
+ */
 export function parseClp(input: string): number {
 	const s = input.replace(/[^0-9,.-]/g, '');
-	const noDecimals = s.replace(/,\d{1,2}$/, ''); // coma decimal
-	const n = Number(noDecimals.replace(/\./g, '').replace(/,/g, ''));
-	return Number.isFinite(n) ? Math.round(n) : NaN;
+	const neg = s.startsWith('-');
+	const body = neg ? s.slice(1) : s;
+	if (!/\d/.test(body) || /-/.test(body)) return NaN;
+
+	let int: string;
+	let dec = '';
+	const lastDot = body.lastIndexOf('.');
+	const lastComma = body.lastIndexOf(',');
+	if (lastDot >= 0 && lastComma >= 0) {
+		const i = Math.max(lastDot, lastComma);
+		const thousands = lastDot > lastComma ? ',' : '.';
+		int = body.slice(0, i).split(thousands).join('');
+		dec = body.slice(i + 1);
+		if (/[.,]/.test(int) || /[.,]/.test(dec)) return NaN;
+	} else if (lastDot >= 0 || lastComma >= 0) {
+		const sep = lastDot >= 0 ? '.' : ',';
+		const parts = body.split(sep);
+		const last = parts[parts.length - 1];
+		if (parts.length > 2) {
+			// Separador repetido: solo puede ser de miles (grupos de 3 tras el primero).
+			if (!parts.slice(1).every((g) => g.length === 3)) return NaN;
+			int = parts.join('');
+		} else if (last.length === 3) {
+			int = parts.join('');
+		} else if (last.length >= 1 && last.length <= 2) {
+			int = parts[0];
+			dec = last;
+		} else return NaN;
+	} else int = body;
+
+	if (int === '' && dec === '') return NaN;
+	if (/[^0]/.test(dec)) return NaN; // CLP es entero
+	const n = Number(int || '0');
+	return Number.isFinite(n) ? (neg ? -n : n) : NaN;
 }
 
 export function daysBetween(a: string, b: string): number {
