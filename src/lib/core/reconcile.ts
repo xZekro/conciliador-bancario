@@ -1,4 +1,4 @@
-import { daysBetween, findRuts, cleanRut, nameSimilarity } from './normalize';
+import { daysBetween, findRuts, cleanRut, nameSimilarity, stripRuts } from './normalize';
 import type { Invoice, Match, Movement, Options, Result } from './types';
 
 export const DEFAULTS: Options = { autoThreshold: 80, minThreshold: 55, maxGroup: 6 };
@@ -8,6 +8,27 @@ interface Candidate {
 	invoices: Invoice[];
 	score: number;
 	reasons: string[];
+}
+
+/** Folio sin ceros a la izquierda ("001001" → "1001"). */
+const normFolio = (s: string): string => s.trim().replace(/^0+(?=\d)/, '');
+
+const numbersCache = new WeakMap<Movement, Set<string>>();
+/**
+ * Números sueltos de la glosa, sin ceros a la izquierda y DESPUÉS de quitar los RUT detectados
+ * (si no, el folio "1" calzaría con el "-1" de un RUT y el "456" con "79.456.780-8").
+ * Decisión: cada racha de dígitos cuenta como candidato, con o sin prefijo pegado
+ * ("FACT 1001", "F1001", "FAC1001", "N°1001"): /\d+/g ya ignora las letras, así que no hace falta
+ * una lista de prefijos. Un folio contenido en una racha más larga ("10010") no calza.
+ * Se compara por igualdad de cadenas: el folio jamás se interpola en una RegExp.
+ */
+function glosaNumbers(mov: Movement): Set<string> {
+	let set = numbersCache.get(mov);
+	if (!set) {
+		set = new Set((stripRuts(mov.glosa).match(/\d+/g) ?? []).map(normFolio));
+		numbersCache.set(mov, set);
+	}
+	return set;
 }
 
 /**
@@ -26,7 +47,8 @@ function score(mov: Movement, invs: Invoice[]): { score: number; reasons: string
 		pts += 30;
 		reasons.push('RUT del cliente en la glosa');
 	}
-	const folios = invs.filter((i) => new RegExp(`(^|\\D)${i.folio}(\\D|$)`).test(mov.glosa));
+	const nums = glosaNumbers(mov);
+	const folios = invs.filter((i) => i.folio.trim() !== '' && nums.has(normFolio(i.folio)));
 	if (folios.length > 0) {
 		pts += invs.length > 1 ? 15 : 20;
 		reasons.push(`folio ${folios.map((f) => f.folio).join(', ')} en la glosa`);
