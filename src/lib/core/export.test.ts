@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseCsv } from './csv';
-import { csvCell, toCsv } from './export';
+import { cobranzaRows, csvCell, toCsv } from './export';
 
 describe('csvCell', () => {
 	it('deja el texto simple tal cual', () => {
@@ -34,5 +34,22 @@ describe('toCsv', () => {
 		const cell = parseCsv(out)[1][0];
 		expect(cell).toBe(`'${evil}`);
 		expect(/^[=+\-@\t\r]/.test(cell)).toBe(false);
+	});
+});
+
+describe('cobranzaRows', () => {
+	it('una fila por factura con la prioridad del cliente y sin apóstrofes en los números', () => {
+		const rows = cobranzaRows([
+			{
+				rut: '76.123.450-1',
+				razonSocial: '=HYPERLINK("x")',
+				totalSaldo: 5,
+				totalVencido: 5,
+				prioridad: { ponderado: 5, vencidas: 1, puntaje: 6, explicacion: '' },
+				facturas: [{ invoiceId: 'a', folio: '1001', vencimiento: '2026-11-01', saldo: 5, dias: 33, tramo: '31-60', referencia: 'F1001-4' }]
+			}
+		]);
+		expect(rows[1]).toEqual(['76.123.450-1', '=HYPERLINK("x")', '1001', '01-11-2026', 5, 33, '31-60', 'F1001-4', 6]);
+		expect(toCsv(rows).split('\n')[1]).toBe(`76.123.450-1;"'=HYPERLINK(""x"")";1001;01-11-2026;5;33;31-60;F1001-4;6`);
 	});
 });

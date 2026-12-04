@@ -1,3 +1,4 @@
+import type { Cliente } from './collections';
 import type { Invoice, Match, Movement } from './types';
 import { formatDate } from './normalize';
 
@@ -39,5 +40,15 @@ export function matchesRows(matches: Match[], movements: Movement[], invoices: I
 				m.reasons.join(' | ')
 			];
 		})
+	];
+}
+
+/** Cobranza como tabla exportable: una fila por factura, en el orden de prioridad de los clientes. */
+export function cobranzaRows(clientes: Cliente[]): (string | number)[][] {
+	return [
+		['rut', 'cliente', 'folio', 'vencimiento', 'saldo', 'dias_atraso', 'tramo', 'referencia_pago', 'prioridad'],
+		...clientes.flatMap((c) =>
+			c.facturas.map((f) => [c.rut, c.razonSocial, f.folio, formatDate(f.vencimiento), f.saldo, Math.max(0, f.dias), f.tramo, f.referencia, c.prioridad.puntaje])
+		)
 	];
 }
