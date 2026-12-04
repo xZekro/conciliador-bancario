@@ -66,3 +66,13 @@ Cada entrada: contexto, decisión y alternativa descartada.
 **Contexto:** la familia `alias` (5 % de los abonos) nunca llega a "auto" por diseño.
 **Decisión:** esa porción sale de los casos que antes eran "exacto_rut_folio", así que el número de "auto" baja (semilla 1: 117 → 102) sin que baje la precisión (100 %, 0 incorrectos). No es una regresión.
 **Descartada:** ajustar el generador para conservar los 117.
+
+## Cobranza: ante la duda de un pago, no se cobra
+**Contexto:** reclamarle una factura a quien ya pagó daña la relación con el cliente; no cobrar un día de más cuesta poco.
+**Decisión:** una factura con una propuesta "revisar" (también un parcial sin aprobar) queda fuera de la cobranza y se lista con el motivo y el abono. Auto y aprobado descuentan su saldo. `buildCollections` recibe además los abonos (para citar fecha y monto) y respeta las decisiones aunque el resultado venga sin aplicar. El día del vencimiento aún es "por vencer".
+**Descartada:** cobrar el saldo restante igual y advertir: el aviso llega tarde, el mensaje ya salió.
+
+## Prioridad de cobranza
+**Contexto:** hay que decidir a quién llamar primero y poder explicar por qué.
+**Decisión:** puntaje = suma de (saldo vencido × peso del tramo: 1–30 → 1, 31–60 → 2, 61–90 → 3, >90 → 4) + cantidad de facturas vencidas; por vencer no suma. Empate: RUT menor primero. La cuenta se muestra en la pantalla.
+**Descartada:** una nota de riesgo opaca: nadie puede defender un número que no sabe reconstruir.
