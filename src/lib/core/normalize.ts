@@ -155,3 +155,9 @@ export function parseDate(input: string): string | null {
 	if (dt.getUTCFullYear() !== Number(y) || dt.getUTCMonth() !== Number(m) - 1 || dt.getUTCDate() !== Number(d)) return null;
 	return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
 }
+
+/** Monto en pesos con puntos de miles: 1234567 -> "$1.234.567" (sin depender de la configuración regional). */
+export function formatClp(n: number): string {
+	const digits = String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+	return `${n < 0 ? '-' : ''}$${digits}`;
+}

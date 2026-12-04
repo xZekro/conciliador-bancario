@@ -1,8 +1,8 @@
-import { cleanRut, findRuts } from './normalize';
+import { cleanRut, findRuts, formatClp } from './normalize';
 import { RULES, contextFor, evaluateRules, glosaNumbers, normFolio } from './rules';
-import type { Invoice, Match, Movement, Options, Result } from './types';
+import type { Invoice, Match, MatchKind, Movement, Options, Result } from './types';
 
-export const DEFAULTS: Options = { autoThreshold: 80, minThreshold: 55, maxGroup: 6 };
+export const DEFAULTS: Options = { autoThreshold: 80, minThreshold: 55, maxGroup: 6, tolerancia: 0 };
 
 /** Dos propuestas del mismo abono a menos de estos puntos de distancia se consideran ambiguas. */
 export const AMBIGUITY_GAP = 5;
@@ -13,17 +13,63 @@ const GROUP_LIMIT = 200;
 
 export interface Candidate {
 	movement: Movement;
+	/** Facturas con `monto` = neto por cobrar (saldo menos notas de crédito aplicadas). */
 	invoices: Invoice[];
+	kind: MatchKind;
+	/** Cuánto del abono se aplica a cada factura. */
+	aplicado: Record<string, number>;
 	score: number;
 	reasons: string[];
-	/** Alguna regla impide el estado 'auto' (p. ej. la glosa nombra otra factura del mismo cliente). */
+	/** Alguna regla impide el estado 'auto' (p. ej. la glosa nombra otra factura del mismo cliente, o es parcial). */
 	blocksAuto: boolean;
 }
 
-/** Puntúa un pago contra un conjunto de facturas del mismo cliente; null si el monto no calza exacto. */
-function score(mov: Movement, invs: Invoice[], byRut: Map<string, Invoice[]>) {
-	if (invs.reduce((s, i) => s + i.monto, 0) !== mov.monto) return null;
-	return evaluateRules(contextFor(mov, invs, byRut), RULES);
+export interface Netted {
+	/** Documentos cobrables con saldo neto > 0, con `monto` = neto. */
+	open: Invoice[];
+	/** Neto por documento cobrable (id → pesos), incluidos los que quedaron en 0. */
+	netos: Map<string, number>;
+	/** id del documento → frase "neto de NC 501 ($119.000)". */
+	notes: Map<string, string>;
+	/** Notas de crédito que no descuentan nada. */
+	unapplied: Invoice[];
+}
+
+/**
+ * Descuenta las notas de crédito (tipo 61) del documento que referencian: mismo RUT y `folioReferencia` = folio.
+ * Una NC se aplica solo si la referencia identifica un único documento y cabe en su saldo (el neto nunca queda negativo);
+ * si no, queda "sin aplicar" y no cambia nada. Las NC no son cobrables: nunca están en `open`.
+ */
+export function netInvoices(invoices: Invoice[]): Netted {
+	const docs = invoices.filter((i) => i.tipoDte !== 61);
+	const key = (rut: string, folio: string) => `${cleanRut(rut)}|${normFolio(folio)}`;
+	const byKey = new Map<string, Invoice[]>();
+	for (const d of docs) push(byKey, key(d.rut, d.folio), d);
+	const netos = new Map(docs.map((d) => [d.id, d.saldo]));
+	const credits = new Map<string, Invoice[]>();
+	const unapplied: Invoice[] = [];
+	for (const n of invoices.filter((i) => i.tipoDte === 61)) {
+		if (n.saldo <= 0) continue; // crédito ya consumido
+		const targets = n.folioReferencia ? (byKey.get(key(n.rut, n.folioReferencia)) ?? []) : [];
+		const target = targets.length === 1 ? targets[0] : undefined;
+		if (!target || (netos.get(target.id) ?? 0) < n.saldo) {
+			unapplied.push(n);
+			continue;
+		}
+		netos.set(target.id, (netos.get(target.id) ?? 0) - n.saldo);
+		push(credits, target.id, n);
+	}
+	const notes = new Map<string, string>();
+	for (const [id, ncs] of credits) notes.set(id, `neto de ${ncs.map((n) => `NC ${n.folio} (${formatClp(n.saldo)})`).join(' y ')}`);
+	const open = docs.filter((d) => (netos.get(d.id) ?? 0) > 0).map((d) => ({ ...d, monto: netos.get(d.id) ?? 0, saldo: netos.get(d.id) ?? 0 }));
+	return { open, netos, notes, unapplied };
+}
+
+/** Puntúa un calce de `mov` contra `invs` (mismo cliente); `diff` = abono menos la suma de los netos. */
+function scored(mov: Movement, invs: Invoice[], byRut: Map<string, Invoice[]>, kind: MatchKind, diff: number, notes: Map<string, string>) {
+	const s = evaluateRules(contextFor(mov, invs, byRut, kind, diff), RULES);
+	const extra = invs.map((i) => notes.get(i.id)).filter((x): x is string => !!x);
+	return { ...s, reasons: [...s.reasons, ...extra] };
 }
 
 /**
@@ -73,32 +119,48 @@ const push = <K, V>(m: Map<K, V[]>, k: K, v: V) => {
  */
 export function candidates(movements: Movement[], invoices: Invoice[], opts: Partial<Options> = {}): Candidate[] {
 	const o = { ...DEFAULTS, ...opts };
+	const { open, notes } = netInvoices(invoices);
 	const byRut = new Map<string, Invoice[]>();
 	const byAmount = new Map<number, Invoice[]>();
 	const byFolio = new Map<string, Invoice[]>();
 	const order = new Map<string, number>();
-	invoices.forEach((inv, idx) => {
+	open.forEach((inv, idx) => {
 		push(byRut, cleanRut(inv.rut), inv);
 		push(byAmount, inv.monto, inv);
 		if (inv.folio.trim() !== '') push(byFolio, normFolio(inv.folio), inv);
 		order.set(inv.id, idx);
 	});
+	const applied = (invs: Invoice[]) => Object.fromEntries(invs.map((i) => [i.id, i.monto]));
 
 	const out: Candidate[] = [];
+	const add = (mov: Movement, invs: Invoice[], kind: MatchKind, diff: number, aplicado: Record<string, number>) => {
+		const s = scored(mov, invs, byRut, kind, diff, notes);
+		if (s.score >= o.minThreshold) out.push({ movement: mov, invoices: invs, kind, aplicado, ...s });
+	};
 	for (const mov of movements) {
-		for (const inv of byAmount.get(mov.monto) ?? []) {
-			const s = score(mov, [inv], byRut);
-			if (s && s.score >= o.minThreshold) out.push({ movement: mov, invoices: [inv], ...s });
-		}
-		const ruts = new Set<string>(findRuts(mov.glosa));
-		for (const n of glosaNumbers(mov)) for (const inv of byFolio.get(n) ?? []) ruts.add(cleanRut(inv.rut));
+		// Una factura, monto exacto.
+		for (const inv of byAmount.get(mov.monto) ?? []) add(mov, [inv], 'exacto', 0, applied([inv]));
+		// Una factura, diferencia dentro de la tolerancia (redondeo, UF): siempre a revisión.
+		for (let d = 1; d <= o.tolerancia; d++)
+			for (const inv of [...(byAmount.get(mov.monto + d) ?? []), ...(byAmount.get(mov.monto - d) ?? [])]) add(mov, [inv], 'tolerancia', mov.monto - inv.monto, applied([inv]));
+
+		const glosaRuts = new Set<string>(findRuts(mov.glosa));
+		const nums = glosaNumbers(mov);
+		// Pago parcial: abono menor que el neto, y la glosa trae el RUT del cliente Y el folio de la factura.
+		if (mov.monto > 0)
+			for (const n of nums)
+				for (const inv of byFolio.get(n) ?? [])
+					if (glosaRuts.has(cleanRut(inv.rut)) && mov.monto < inv.monto) add(mov, [inv], 'parcial', mov.monto - inv.monto, { [inv.id]: mov.monto });
+
+		// Pago agrupado: solo clientes que la glosa nombra por RUT o por el folio de alguna de sus facturas.
+		const ruts = new Set<string>(glosaRuts);
+		for (const n of nums) for (const inv of byFolio.get(n) ?? []) ruts.add(cleanRut(inv.rut));
 		for (const rut of ruts) {
 			const group = byRut.get(rut);
 			if (!group || group.length < 2) continue;
 			for (const sub of groupsSumming(group, mov.monto, o.maxGroup)) {
 				sub.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
-				const s = score(mov, sub, byRut);
-				if (s && s.score >= o.minThreshold) out.push({ movement: mov, invoices: sub, ...s });
+				add(mov, sub, 'agrupado', 0, applied(sub));
 			}
 		}
 	}
@@ -138,16 +200,26 @@ export function assign(cands: Candidate[], movements: Movement[], invoices: Invo
 		matches.push({
 			movementId: c.movement.id,
 			invoiceIds: c.invoices.map((i) => i.id),
+			kind: c.kind,
+			aplicado: c.aplicado,
 			score: c.score,
 			status,
 			reasons: rival ? [...c.reasons, `ambigua: también calza el folio ${folios(rival.invoices)} (${rival.score} pts vs ${c.score})`] : c.reasons
 		});
 	}
 
+	// Lo que queda por cobrar de cada documento si se aceptaran todas las propuestas.
+	const { netos, unapplied } = netInvoices(invoices);
+	const saldos: Record<string, number> = {};
+	for (const [id, neto] of netos) saldos[id] = neto;
+	for (const m of matches) for (const [id, v] of Object.entries(m.aplicado)) saldos[id] -= v;
+
 	return {
 		matches,
 		unmatchedMovements: movements.filter((m) => !usedMov.has(m.id)),
-		unmatchedInvoices: invoices.filter((i) => !usedInv.has(i.id))
+		unmatchedInvoices: invoices.filter((i) => i.tipoDte !== 61 && (netos.get(i.id) ?? 0) > 0 && !usedInv.has(i.id)),
+		saldos,
+		ncSinAplicar: unapplied
 	};
 }
 

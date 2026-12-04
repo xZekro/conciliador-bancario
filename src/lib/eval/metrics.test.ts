@@ -6,10 +6,12 @@ const match = (movementId: string, invoiceIds: string[], status: 'auto' | 'revis
 	movementId,
 	invoiceIds,
 	status,
+	kind: invoiceIds.length > 1 ? 'agrupado' : 'exacto',
+	aplicado: {},
 	score: 90,
 	reasons: []
 });
-const result = (matches: Match[]): Result => ({ matches, unmatchedMovements: [], unmatchedInvoices: [] });
+const result = (matches: Match[]): Result => ({ matches, unmatchedMovements: [], unmatchedInvoices: [], saldos: {}, ncSinAplicar: [] });
 const lab = (movementId: string, ids: string[] | null, family = 'a', mustReview = false): Label => ({
 	movementId,
 	expected: ids ? { invoiceIds: ids } : null,

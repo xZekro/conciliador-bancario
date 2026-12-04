@@ -25,9 +25,15 @@ export interface Invoice {
 
 export type Status = 'auto' | 'revisar';
 
+/** exacto: monto calza; agrupado: suma de varias facturas; parcial: abono menor que el neto; tolerancia: diferencia pequeña. */
+export type MatchKind = 'exacto' | 'agrupado' | 'parcial' | 'tolerancia';
+
 export interface Match {
 	movementId: string;
 	invoiceIds: string[]; // 1 = pago simple, >1 = pago agrupado
+	kind: MatchKind;
+	/** Cuánto del abono se aplica a cada factura (nunca más que su neto). */
+	aplicado: Record<string, number>;
 	score: number; // 0..100
 	status: Status;
 	reasons: string[]; // por qué el sistema cree que coinciden (explicable)
@@ -37,10 +43,16 @@ export interface Result {
 	matches: Match[];
 	unmatchedMovements: Movement[];
 	unmatchedInvoices: Invoice[];
+	/** Lo que le queda por pagar a cada documento cobrable (neto de NC, descontando lo propuesto en `matches`). */
+	saldos: Record<string, number>;
+	/** Notas de crédito sin documento de referencia válido (o que no caben en el saldo): no descuentan nada. */
+	ncSinAplicar: Invoice[];
 }
 
 export interface Options {
 	autoThreshold: number; // desde aquí se concilia sin revisión
 	minThreshold: number; // bajo esto no se propone
 	maxGroup: number; // máx. de facturas en un pago agrupado
+	/** Diferencia en pesos que se acepta como redondeo (solo pagos de una factura). 0 = exigir monto exacto. */
+	tolerancia: number;
 }

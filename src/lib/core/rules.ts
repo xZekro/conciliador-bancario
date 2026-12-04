@@ -1,5 +1,5 @@
-import { cleanRut, daysBetween, findRuts, nameSimilarity, stripRuts } from './normalize';
-import type { Invoice, Movement } from './types';
+import { cleanRut, daysBetween, findRuts, formatClp, nameSimilarity, stripRuts } from './normalize';
+import type { Invoice, MatchKind, Movement } from './types';
 
 /**
  * Una señal es lo que una regla aporta al puntaje: puntos, una razón en español
@@ -23,6 +23,10 @@ export interface RuleContext {
 	ruts: string[];
 	/** Rachas de dígitos de la glosa sin RUT y sin ceros a la izquierda. */
 	nums: Set<string>;
+	/** Tipo de calce que se está evaluando. */
+	kind: MatchKind;
+	/** Abono menos la suma de los netos: 0 en exacto/agrupado, distinto de 0 en tolerancia, negativo en parcial. */
+	diff: number;
 }
 
 export interface Rule {
@@ -51,8 +55,14 @@ export function glosaNumbers(mov: Movement): Set<string> {
 	return set;
 }
 
-export function contextFor(mov: Movement, invs: Invoice[], byRut: Map<string, Invoice[]>): RuleContext {
-	return { mov, invs, byRut, ruts: findRuts(mov.glosa), nums: glosaNumbers(mov) };
+export function contextFor(
+	mov: Movement,
+	invs: Invoice[],
+	byRut: Map<string, Invoice[]>,
+	kind: MatchKind = invs.length > 1 ? 'agrupado' : 'exacto',
+	diff = 0
+): RuleContext {
+	return { mov, invs, byRut, ruts: findRuts(mov.glosa), nums: glosaNumbers(mov), kind, diff };
 }
 
 const hasFolio = (i: Invoice) => i.folio.trim() !== '';
@@ -61,11 +71,16 @@ const hasFolio = (i: Invoice) => i.folio.trim() !== '';
 export const RULES: Rule[] = [
 	{
 		id: 'monto',
-		// El monto exacto es el requisito: quien genera los candidatos ya lo garantiza.
-		evaluate: ({ invs }) =>
-			invs.length > 1
+		// Exacto es el requisito normal. Tolerancia y parcial puntúan menos y bloquean 'auto': los decide una persona.
+		evaluate: ({ invs, kind, diff }) => {
+			if (kind === 'tolerancia')
+				return { points: 40, kind: 'favor', blocksAuto: true, reason: `diferencia de ${formatClp(Math.abs(diff))} (posible redondeo o UF)` };
+			if (kind === 'parcial')
+				return { points: 30, kind: 'favor', blocksAuto: true, reason: `pago parcial: queda ${formatClp(-diff)}` };
+			return invs.length > 1
 				? { points: 40, kind: 'favor', reason: `la suma de ${invs.length} facturas calza con el monto` }
-				: { points: 45, kind: 'favor', reason: 'monto exacto' }
+				: { points: 45, kind: 'favor', reason: 'monto exacto' };
+		}
 	},
 	{
 		id: 'rut',
