@@ -15,6 +15,12 @@ export interface Invoice {
 	monto: number;
 	emision: string; // ISO
 	vencimiento: string; // ISO
+	/** 33 factura afecta, 34 factura exenta, 61 nota de crédito (la fase de saldos las usa). */
+	tipoDte: 33 | 34 | 61;
+	/** Lo que aún se debe (≤ monto). Por defecto, el monto completo. */
+	saldo: number;
+	/** Solo notas de crédito: folio del documento que corrigen. */
+	folioReferencia?: string;
 }
 
 export type Status = 'auto' | 'revisar';

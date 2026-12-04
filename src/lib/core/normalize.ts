@@ -138,3 +138,20 @@ export function parseClp(input: string): number {
 export function daysBetween(a: string, b: string): number {
 	return Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000);
 }
+
+/**
+ * Fecha → ISO (aaaa-mm-dd). Acepta aaaa-mm-dd, dd/mm/aaaa y dd-mm-aaaa.
+ * Devuelve null si el formato no se reconoce o si el día no existe (31/02).
+ */
+export function parseDate(input: string): string | null {
+	const t = input.trim();
+	let y: string, m: string, d: string;
+	const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
+	const cl = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(t);
+	if (iso) [, y, m, d] = iso;
+	else if (cl) [, d, m, y] = cl;
+	else return null;
+	const dt = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+	if (dt.getUTCFullYear() !== Number(y) || dt.getUTCMonth() !== Number(m) - 1 || dt.getUTCDate() !== Number(d)) return null;
+	return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+}

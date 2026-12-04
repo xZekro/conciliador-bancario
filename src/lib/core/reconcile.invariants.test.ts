@@ -6,8 +6,8 @@ import { reconcile } from './reconcile';
 // Único archivo nuevo que usa los CSV de demo: verifica propiedades que deben
 // cumplirse para CUALQUIER entrada, no casos concretos.
 const read = (f: string) => readFileSync(new URL(`../data/${f}`, import.meta.url), 'utf8');
-const movs = parseMovements(read('cartola.csv'));
-const invs = parseInvoices(read('facturas.csv'));
+const movs = parseMovements(read('cartola.csv')).rows;
+const invs = parseInvoices(read('facturas.csv')).rows;
 const res = reconcile(movs, invs);
 const inv = (id: string) => invs.find((i) => i.id === id)!;
 const mov = (id: string) => movs.find((m) => m.id === id)!;

@@ -35,8 +35,8 @@ describe('csv', () => {
 });
 
 describe('reconcile (datos de ejemplo)', () => {
-	const movs = parseMovements(read('cartola.csv'));
-	const invs = parseInvoices(read('facturas.csv'));
+	const movs = parseMovements(read('cartola.csv')).rows;
+	const invs = parseInvoices(read('facturas.csv')).rows;
 	const res = reconcile(movs, invs);
 	const byMov = (fecha: string, part: string) => movs.find((m) => m.fecha === fecha && m.glosa.includes(part))!;
 	const matchOf = (m: { id: string }) => res.matches.find((x) => x.movementId === m.id);

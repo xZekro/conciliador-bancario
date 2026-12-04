@@ -40,7 +40,7 @@ describe('parseClp', () => {
 describe('csv: montos inválidos se filtran', () => {
 	it('una fila con monto vacío o ilegible no se convierte en movimiento', () => {
 		const csv = 'fecha;glosa;monto\n2026-11-01;A;\n2026-11-01;B;1.190.000,50\n2026-11-01;C;1190000.00\n';
-		expect(parseMovements(csv).map((m) => [m.glosa, m.monto])).toEqual([['C', 1190000]]);
+		expect(parseMovements(csv).rows.map((m) => [m.glosa, m.monto])).toEqual([['C', 1190000]]);
 	});
 });
 

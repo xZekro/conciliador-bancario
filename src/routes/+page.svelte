@@ -8,8 +8,8 @@
 	let facturas = $state(facturasDemo);
 	let umbral = $state(80);
 
-	const movs = $derived(parseMovements(cartola));
-	const invs = $derived(parseInvoices(facturas));
+	const movs = $derived(parseMovements(cartola).rows);
+	const invs = $derived(parseInvoices(facturas).rows);
 	const res = $derived(reconcile(movs, invs, { autoThreshold: umbral }));
 
 	const clp = (n: number) => '$' + n.toLocaleString('es-CL');

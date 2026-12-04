@@ -12,6 +12,8 @@ const inv = (o: Partial<Invoice> = {}): Invoice => ({
 	monto: 1_000_000,
 	emision: '2026-10-01',
 	vencimiento: '2026-10-31',
+	tipoDte: 33,
+	saldo: o.monto ?? 1_000_000,
 	...o
 });
 const mov = (o: Partial<Movement> = {}): Movement => ({
