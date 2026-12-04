@@ -21,11 +21,32 @@ Cada par (pago, facturas) recibe un puntaje de 0 a 100 a partir de señales inde
 | Folio de la factura en la glosa | +20 |
 | Nombre del cliente en la glosa (sin tildes ni "SpA/Ltda") | hasta +15 |
 | Fecha dentro de 90 días de la emisión | +5 |
+| **Evidencia en contra**: la glosa nombra el folio de *otra* factura del mismo cliente que no está en el grupo propuesto | −25, y nunca es *Automático* |
+
+Detalles de las señales:
+
+- **RUT**: se detecta con o sin puntos y guion, incluso pegado a letras (`RUT76123450-1`). Un número de 8-9 dígitos sin guion ni puntos solo cuenta como RUT si va precedido de `RUT`; si no, podría ser una cuenta u operación cuyo dígito verificador calza por azar.
+- **Folio**: se comparan las rachas de dígitos de la glosa, *después de quitar los RUT* y sin ceros a la izquierda, contra el folio. `F1001`, `FACT 1001` y `N°1001` calzan; `10010` no, y el folio `1` no calza con el `-1` de un RUT.
 
 - **Pagos agrupados**: un pago puede cubrir varias facturas del mismo cliente (se buscan combinaciones hasta 6 facturas).
 - **Asignación voraz por puntaje**: cada pago y cada factura se usan una sola vez.
 - **Ambigüedad**: si hay dos facturas idénticas del mismo cliente, el sistema no adivina; marca *Revisar*.
 - **Umbral ajustable**: desde el puntaje configurado es *Automático*; entre 55 y ese umbral, *Revisar*.
+
+## Formatos de monto aceptados
+
+Los montos se interpretan como pesos enteros. Ante la duda se rechaza la fila (nunca se adivina):
+
+| Entrada | Resultado |
+|---|---|
+| `$1.234.567`, `1234567`, `-1.000` | 1234567, 1234567, −1000 |
+| `1.234.567,00` / `1,234,567.00` | 1234567 (con `.` y `,` el último separador es el decimal) |
+| `1190000.00` | 1190000 (1-2 dígitos tras el único separador: decimal) |
+| `1,190,000` / `1.190` | 1190000 / 1190 (exactamente 3 dígitos tras el separador: miles) |
+| `1.190.000,50`, `1190000.5` | rechazado: decimales distintos de 0 (CLP es entero) |
+| vacío, `$`, `1.23.456`, `12,3456` | rechazado |
+
+Las filas con monto rechazado no se convierten en movimientos ni facturas.
 
 ## Decisiones de diseño
 
@@ -43,7 +64,7 @@ Cada par (pago, facturas) recibe un puntaje de 0 a 100 a partir de señales inde
 
 ```bash
 npm install
-npm test          # 11 pruebas (Vitest)
+npm test          # pruebas del núcleo (Vitest)
 npm run dev       # http://localhost:5173
 ```
 
