@@ -22,7 +22,7 @@ describe('reglas como datos', () => {
 	it('cada regla tiene un id único', () => {
 		const ids = RULES.map((r) => r.id);
 		expect(new Set(ids).size).toBe(ids.length);
-		expect(ids).toEqual(['monto', 'rut', 'folio', 'referencia', 'folio_contradictorio', 'referencia_ajena', 'referencia_invalida', 'nombre', 'fecha']);
+		expect(ids).toEqual(['monto', 'rut', 'folio', 'referencia', 'folio_contradictorio', 'referencia_ajena', 'referencia_invalida', 'alias', 'nombre', 'fecha']);
 	});
 	it('rut: +30 a favor solo si el RUT del cliente está en la glosa', () => {
 		const i = inv();

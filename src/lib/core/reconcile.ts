@@ -1,6 +1,6 @@
 import { cleanRut, findRuts, formatClp, normFolio } from './normalize';
 import { RULES, contextFor, evaluateRules, glosaFolios } from './rules';
-import type { Invoice, Match, MatchKind, Movement, Options, Result } from './types';
+import type { Alias, Invoice, Match, MatchKind, Movement, Options, Result } from './types';
 
 export const DEFAULTS: Options = { autoThreshold: 80, minThreshold: 55, maxGroup: 6, tolerancia: 0 };
 
@@ -66,8 +66,8 @@ export function netInvoices(invoices: Invoice[]): Netted {
 }
 
 /** Puntúa un calce de `mov` contra `invs` (mismo cliente); `diff` = abono menos la suma de los netos. */
-function scored(mov: Movement, invs: Invoice[], byRut: Map<string, Invoice[]>, kind: MatchKind, diff: number, notes: Map<string, string>) {
-	const s = evaluateRules(contextFor(mov, invs, byRut, kind, diff), RULES);
+function scored(mov: Movement, invs: Invoice[], byRut: Map<string, Invoice[]>, kind: MatchKind, diff: number, notes: Map<string, string>, aliases: Alias[]) {
+	const s = evaluateRules(contextFor(mov, invs, byRut, kind, diff, aliases), RULES);
 	const extra = invs.map((i) => notes.get(i.id)).filter((x): x is string => !!x);
 	return { ...s, reasons: [...s.reasons, ...extra] };
 }
@@ -134,7 +134,7 @@ export function candidates(movements: Movement[], invoices: Invoice[], opts: Par
 
 	const out: Candidate[] = [];
 	const add = (mov: Movement, invs: Invoice[], kind: MatchKind, diff: number, aplicado: Record<string, number>) => {
-		const s = scored(mov, invs, byRut, kind, diff, notes);
+		const s = scored(mov, invs, byRut, kind, diff, notes, o.aliases ?? []);
 		if (s.score >= o.minThreshold) out.push({ movement: mov, invoices: invs, kind, aplicado, ...s });
 	};
 	for (const mov of movements) {

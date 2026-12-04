@@ -23,7 +23,17 @@ export interface Invoice {
 	folioReferencia?: string;
 }
 
-export type Status = 'auto' | 'revisar';
+/** auto: concilia sin revisión; revisar: lo decide una persona; aprobado: una persona lo aprobó. */
+export type Status = 'auto' | 'revisar' | 'aprobado';
+
+/** Un pagador (texto de la glosa) que una persona confirmó que corresponde a un cliente. */
+export interface Alias {
+	/** Nombre normalizado del pagador (ver `pagadorKey`). */
+	pagadorKey: string;
+	rut: string;
+	/** Fecha ISO en que se confirmó. */
+	confirmadoEl: string;
+}
 
 /** exacto: monto calza; agrupado: suma de varias facturas; parcial: abono menor que el neto; tolerancia: diferencia pequeña. */
 export type MatchKind = 'exacto' | 'agrupado' | 'parcial' | 'tolerancia';
@@ -55,4 +65,6 @@ export interface Options {
 	maxGroup: number; // máx. de facturas en un pago agrupado
 	/** Diferencia en pesos que se acepta como redondeo (solo pagos de una factura). 0 = exigir monto exacto. */
 	tolerancia: number;
+	/** Pagadores confirmados por una persona: suman puntos pero nunca bastan para "auto". */
+	aliases?: Alias[];
 }

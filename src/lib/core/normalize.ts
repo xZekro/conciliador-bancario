@@ -164,3 +164,15 @@ export function formatClp(n: number): string {
 
 /** Folio sin ceros a la izquierda ("001001" → "1001"). */
 export const normFolio = (s: string): string => s.trim().replace(/^0+(?=\d)/, '');
+
+/** RUT limpio → "76.123.450-1". */
+export function formatRut(input: string): string {
+	const r = cleanRut(input);
+	return `${r.slice(0, -1).replace(/\B(?=(\d{3})+(?!\d))/g, '.')}-${r.slice(-1)}`;
+}
+
+/** "2026-12-04" → "04-12-2026". */
+export function formatDate(iso: string): string {
+	const [y, m, d] = iso.split('-');
+	return `${d}-${m}-${y}`;
+}

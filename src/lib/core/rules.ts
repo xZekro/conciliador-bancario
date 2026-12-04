@@ -1,6 +1,7 @@
-import { cleanRut, daysBetween, findRuts, formatClp, nameSimilarity, normFolio, stripRuts } from './normalize';
+import { glosaHasPagador } from './alias';
+import { cleanRut, daysBetween, findRuts, formatClp, formatDate, formatRut, nameSimilarity, normFolio, stripRuts } from './normalize';
 import { findRefs, stripRefs, type FoundRefs } from './reference';
-import type { Invoice, MatchKind, Movement } from './types';
+import type { Alias, Invoice, MatchKind, Movement } from './types';
 
 /**
  * Una señal es lo que una regla aporta al puntaje: puntos, una razón en español
@@ -26,6 +27,8 @@ export interface RuleContext {
 	nums: Set<string>;
 	/** Referencias de pago ("F1001-4") de la glosa, válidas e inválidas. */
 	refs: FoundRefs;
+	/** Pagadores confirmados por una persona. */
+	aliases: Alias[];
 	/** Tipo de calce que se está evaluando. */
 	kind: MatchKind;
 	/** Abono menos la suma de los netos: 0 en exacto/agrupado, distinto de 0 en tolerancia, negativo en parcial. */
@@ -63,9 +66,10 @@ export function contextFor(
 	invs: Invoice[],
 	byRut: Map<string, Invoice[]>,
 	kind: MatchKind = invs.length > 1 ? 'agrupado' : 'exacto',
-	diff = 0
+	diff = 0,
+	aliases: Alias[] = []
 ): RuleContext {
-	return { mov, invs, byRut, ruts: findRuts(mov.glosa), nums: glosaNumbers(mov), refs: findRefs(mov.glosa), kind, diff };
+	return { mov, invs, byRut, ruts: findRuts(mov.glosa), nums: glosaNumbers(mov), refs: findRefs(mov.glosa), aliases, kind, diff };
 }
 
 /** Folios que la glosa nombra, sueltos o dentro de una referencia de pago válida. */
@@ -158,6 +162,25 @@ export const RULES: Rule[] = [
 						blocksAuto: true,
 						reason: `referencia ${refs.invalidRefs.map((r) => r.text).join(', ')} con dígito verificador inválido (¿error de tipeo?)`
 					}
+	},
+	{
+		// Un pagador que una persona ya confirmó. Suma poco y bloquea 'auto' salvo que el RUT, la referencia o el folio también lo respalden.
+		id: 'alias',
+		evaluate: ({ mov, invs, ruts, refs, nums, aliases }) => {
+			const rut = cleanRut(invs[0].rut);
+			const a = aliases.find((x) => cleanRut(x.rut) === rut && glosaHasPagador(mov.glosa, x.pagadorKey));
+			if (!a) return null;
+			const evidence =
+				ruts.includes(rut) ||
+				refs.refs.some((r) => invs.some((i) => hasFolio(i) && normFolio(i.folio) === r.folio)) ||
+				invs.some((i) => hasFolio(i) && nums.has(normFolio(i.folio)));
+			return {
+				points: 25,
+				kind: 'favor',
+				blocksAuto: !evidence,
+				reason: `alias confirmado el ${formatDate(a.confirmadoEl)}: ${a.pagadorKey.toUpperCase()} → ${formatRut(a.rut)}`
+			};
+		}
 	},
 	{
 		id: 'nombre',
