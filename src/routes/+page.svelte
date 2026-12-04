@@ -1,44 +1,45 @@
 <script lang="ts">
-	import { parseInvoices, parseMovements } from '../lib/core/csv';
-	import { formatClp as clp } from '../lib/core/normalize';
+	import { getContext } from 'svelte';
+	import { matchesRows, toCsv } from '../lib/core/export';
+	import { formatClp as clp, formatDate } from '../lib/core/normalize';
 	import { paymentRef } from '../lib/core/reference';
-	import { assign, candidates } from '../lib/core/reconcile';
-	import cartolaDemo from '../lib/data/cartola.csv?raw';
-	import facturasDemo from '../lib/data/facturas.csv?raw';
+	import type { AppState } from '../lib/state.svelte';
+	import { download } from '../lib/download';
 
-	let cartola = $state(cartolaDemo);
-	let facturas = $state(facturasDemo);
-	let umbral = $state(80);
-	// Con 5 el caso de redondeo de los datos de ejemplo se ve; el núcleo usa 0 por defecto (monto exacto).
-	let tolerancia = $state(5);
-
-	const pm = $derived(parseMovements(cartola));
-	const pi = $derived(parseInvoices(facturas));
-	const movs = $derived(pm.rows);
-	const invs = $derived(pi.rows);
-	// Paso caro: solo depende de los datos. Mover el deslizador no lo recalcula.
-	const cands = $derived(candidates(movs, invs, { tolerancia }));
-	// Paso barato: depende además del umbral.
-	const res = $derived(assign(cands, movs, invs, { autoThreshold: umbral, tolerancia }));
+	const app = getContext<AppState>('app');
+	const movs = $derived(app.movs);
+	const invs = $derived(app.invs);
+	const res = $derived(app.res);
 	const problems = $derived([
-		...pm.errors.map((e) => ({ file: 'Cartola', ...e })),
-		...pi.errors.map((e) => ({ file: 'Facturas', ...e }))
+		...app.pm.errors.map((e) => ({ file: 'Cartola', ...e })),
+		...app.pi.errors.map((e) => ({ file: 'Facturas', ...e }))
 	]);
+	const warnings = $derived(app.pm.warnings);
 
 	// Los ids salen de `res`, que se calcula a partir de movs e invs: la búsqueda siempre encuentra el elemento.
 	const mov = (id: string) => movs.find((m) => m.id === id)!;
 	const inv = (id: string) => invs.find((i) => i.id === id)!;
 	const TIPO: Record<string, string> = { exacto: 'Exacto', agrupado: 'Agrupado', parcial: 'Parcial', tolerancia: 'Tolerancia' };
+	const ESTADO: Record<string, string> = { auto: 'Automático', revisar: 'Revisar', aprobado: 'Aprobado' };
 	const sum = (xs: { monto: number }[]) => xs.reduce((s, x) => s + x.monto, 0);
 	const conciliado = $derived(sum(res.matches.map((m) => mov(m.movementId))));
 	const auto = $derived(res.matches.filter((m) => m.status === 'auto').length);
+	const aprobados = $derived(res.matches.filter((m) => m.status === 'aprobado').length);
+	const folios = (ids: string[]) => ids.map((id) => inv(id).folio).join(', ');
+	const vigentes = $derived(new Set(app.log.filter((e) => e.accion !== 'deshacer').map((e) => e.seq)));
+	const deshechas = $derived(new Set(app.log.flatMap((e) => (e.deshace ? [e.deshace] : []))));
+	let aviso = $state('');
 
 	async function load(e: Event, target: 'cartola' | 'facturas') {
 		const f = (e.currentTarget as HTMLInputElement).files?.[0];
 		if (!f) return;
 		const text = await f.text();
-		if (target === 'cartola') cartola = text;
-		else facturas = text;
+		if (target === 'cartola') app.cartola = text;
+		else app.facturas = text;
+	}
+	function exportar() {
+		download('conciliaciones.csv', toCsv(matchesRows(res.matches, movs, invs)));
+		aviso = `Se exportaron ${res.matches.length} conciliaciones.`;
 	}
 </script>
 
@@ -57,40 +58,44 @@
 		<label>Cartola (CSV) <input type="file" accept=".csv" onchange={(e) => load(e, 'cartola')} /></label>
 		<label>Facturas (CSV) <input type="file" accept=".csv" onchange={(e) => load(e, 'facturas')} /></label>
 		<label>
-			Umbral automático: <b>{umbral}</b>
-			<input type="range" min="60" max="100" bind:value={umbral} />
+			Umbral automático: <b>{app.umbral}</b>
+			<input type="range" min="60" max="100" bind:value={app.umbral} />
 		</label>
 		<label>
-			Tolerancia de monto: <b>{clp(tolerancia)}</b>
-			<input type="range" min="0" max="50" bind:value={tolerancia} />
+			Tolerancia de monto: <b>{clp(app.tolerancia)}</b>
+			<input type="range" min="0" max="50" bind:value={app.tolerancia} />
 		</label>
 	</section>
 
 	<div class="problems" role="status" aria-live="polite">
+		{#if app.warning}<p>{app.warning}</p>{/if}
+		{#each warnings as w}<p>{w}</p>{/each}
 		{#if problems.length > 0}
 			<h2>Filas que no se pudieron leer ({problems.length})</h2>
 			<ul>
 				{#each problems as p}<li><b>{p.file}, línea {p.line}:</b> {p.reason}</li>{/each}
 			</ul>
 		{/if}
-		{#if pm.skipped > 0}<p><small>{pm.skipped} cargo(s) de la cartola se ignoraron: solo se concilian abonos.</small></p>{/if}
+		{#if app.pm.skipped > 0}<p><small>{app.pm.skipped} cargo(s) de la cartola se ignoraron: solo se concilian abonos.</small></p>{/if}
 	</div>
 
 	<section class="stats">
 		<div><b>{res.matches.length}</b><span>de {movs.length} abonos propuestos</span></div>
 		<div><b>{auto}</b><span>automáticos</span></div>
-		<div><b>{res.matches.length - auto}</b><span>a revisar</span></div>
+		<div><b>{res.matches.length - auto - aprobados}</b><span>a revisar</span></div>
+		<div><b>{aprobados}</b><span>aprobados por una persona</span></div>
 		<div><b>{clp(conciliado)}</b><span>conciliado de {clp(sum(movs))}</span></div>
 	</section>
 
-	<h2>Conciliaciones propuestas</h2>
+	<div class="head"><h2>Conciliaciones propuestas</h2><button type="button" onclick={exportar}>Exportar CSV</button></div>
+	<p class="sr" role="status" aria-live="polite">{aviso}</p>
 	<div class="table">
 		<table>
 			<caption class="sr">Conciliaciones propuestas, con puntaje, estado y motivos</caption>
 			<thead>
 				<tr>
 					<th scope="col">Abono</th><th scope="col">Monto</th><th scope="col">Factura(s)</th>
-					<th scope="col">Tipo</th><th scope="col">Puntaje</th><th scope="col">Estado</th><th scope="col">Por qué</th>
+					<th scope="col">Tipo</th><th scope="col">Puntaje</th><th scope="col">Estado</th><th scope="col">Por qué</th><th scope="col">Acciones</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -105,8 +110,17 @@
 						</td>
 						<td>{TIPO[m.kind]}</td>
 						<td class="num">{m.score}</td>
-						<td><span class="badge {m.status}">{m.status === 'auto' ? 'Automático' : 'Revisar'}</span></td>
+						<td><span class="badge {m.status}">{ESTADO[m.status]}</span></td>
 						<td><ul>{#each m.reasons as r}<li>{r}</li>{/each}</ul></td>
+						<td class="acts">
+							{#if m.status !== 'aprobado'}
+								<button type="button" onclick={() => app.aprobar(m)} aria-label="Aprobar folio {folios(m.invoiceIds)}">Aprobar</button>
+								{#if app.puedeRecordar(m)}
+									<button type="button" onclick={() => app.aprobarYRecordar(m)} aria-label="Aprobar folio {folios(m.invoiceIds)} y recordar pagador">Aprobar y recordar pagador</button>
+								{/if}
+							{/if}
+							<button type="button" onclick={() => app.rechazar(m)} aria-label="Rechazar folio {folios(m.invoiceIds)}">Rechazar</button>
+						</td>
 					</tr>
 				{/each}
 			</tbody>
@@ -137,6 +151,34 @@
 			{/if}
 		</div>
 	</div>
+
+	<section aria-labelledby="bitacora">
+		<h2 id="bitacora">Bitácora ({app.log.length})</h2>
+		{#if app.log.length === 0}
+			<p><small>Aún no hay decisiones. Lo que apruebes o rechaces queda registrado acá y se puede deshacer.</small></p>
+		{:else}
+			<div class="table">
+				<table>
+					<caption class="sr">Bitácora de decisiones, de la más antigua a la más reciente</caption>
+					<thead><tr><th scope="col">N.º</th><th scope="col">Fecha</th><th scope="col">Detalle</th><th scope="col">Acción</th></tr></thead>
+					<tbody>
+						{#each app.log as e (e.seq)}
+							<tr class:anulada={deshechas.has(e.seq)}>
+								<th scope="row">{e.seq}</th>
+								<td>{formatDate(e.at)}</td>
+								<td>{e.detalle}{#if deshechas.has(e.seq)} <small>(deshecha)</small>{/if}</td>
+								<td>
+									{#if vigentes.has(e.seq) && !deshechas.has(e.seq)}
+										<button type="button" onclick={() => app.deshacer(e.seq)} aria-label="Deshacer la entrada {e.seq}">Deshacer</button>
+									{/if}
+								</td>
+							</tr>
+						{/each}
+					</tbody>
+				</table>
+			</div>
+		{/if}
+	</section>
 </main>
 
 <style>
@@ -160,7 +202,13 @@
 	ul.plain li { padding: 10px 12px; border-bottom: 1px solid #eceff3; font-size: 14px; }
 	.badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
 	.badge.auto { background: #dcf5e4; color: #14663a; }
+	.badge.aprobado { background: #d9e6ff; color: #1c3f99; }
 	.badge.revisar { background: #fff0c9; color: #7a5200; }
+	.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+	.acts { display: flex; flex-direction: column; gap: 4px; }
+	.anulada { color: #5a6573; text-decoration: line-through; }
+	button { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 6px; border: 1px solid #b7c0cc; background: #fff; cursor: pointer; }
+	button:focus-visible { outline: 2px solid #1c4fd8; outline-offset: 2px; }
 	.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 	.problems:not(:empty) { background: #fff4f2; border: 1px solid #f0c4bd; border-radius: 10px; padding: 4px 16px 8px; margin-bottom: 16px; }
 	.problems h2 { font-size: 16px; }

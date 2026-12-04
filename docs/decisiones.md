@@ -41,3 +41,28 @@ Cada entrada: contexto, decisión y alternativa descartada.
 **Contexto:** se pide al cliente que copie un código en la glosa; si lo teclea mal, no debe conciliarse con otra factura.
 **Decisión:** `F{folio}-{dv}` con módulo 11 sobre el folio (el mismo cálculo del RUT). Una referencia válida suma 50 puntos y reemplaza al folio suelto (sus dígitos no se cuentan dos veces); una válida de otra factura resta 30 y bloquea "auto"; una con dígito inválido no suma, bloquea "auto" en todas las propuestas de ese abono y avisa de un posible error de tipeo. Con monto exacto y referencia válida se llega a "auto" sin RUT.
 **Descartada:** buscar la factura "más parecida" a una referencia inválida: corregir un error de tipeo por adivinanza es justo lo que no se quiere automatizar.
+
+## Ids estables y abonos idénticos
+**Contexto:** las decisiones y la bitácora deben sobrevivir a recargar la cartola aunque cambie el orden de las filas.
+**Decisión:** el abono tiene id `m_` + hash FNV-1a (escrito a mano, sin dependencias) de fecha|monto|glosa|n.º de ocurrencia; la factura, `rut|tipoDte|folio`. Dos abonos idénticos se mantienen como dos (pueden ser dos pagos reales) y se avisa del posible duplicado; cuál es "el primero" depende del orden relativo entre idénticos, que no importa porque son intercambiables.
+**Descartada:** eliminar duplicados automáticamente: podría borrar un pago real.
+
+## Alias de pagador: suma poco y nunca basta
+**Contexto:** una persona paga por la empresa; tras confirmarlo una vez, el nombre debería ayudar la próxima.
+**Decisión:** el alias guarda el nombre del pagador (sin RUT, referencias, números ni palabras bancarias) y el RUT del cliente. Suma 25 puntos y bloquea "auto" salvo que la glosa también traiga RUT, referencia o folio. Se crea desde "Aprobar y recordar pagador", solo si la glosa no trae el RUT del cliente.
+**Descartada:** que el alias concilie solo: un homónimo o un nombre repetido daría un "auto" sin respaldo.
+
+## Bitácora solo de agregado y decisiones atadas a la propuesta
+**Contexto:** hay que poder auditar y deshacer sin perder historia.
+**Decisión:** la bitácora solo agrega; deshacer agrega una entrada inversa. Sobre la misma propuesta vale la última decisión vigente. Una decisión se ata al par exacto abono + facturas: si los datos cambian y esa propuesta ya no existe, se ignora en vez de aplicarse a otra. Rechazar restituye saldos y libera abono y facturas, pero no vuelve a proponer lo mismo ese mismo cálculo.
+**Descartada:** guardar decisiones por abono solo: aprobaría una propuesta distinta tras un cambio de datos.
+
+## Exportación CSV contra inyección de fórmulas
+**Contexto:** la glosa viene de terceros; en Excel un texto que empieza con `=` se ejecuta.
+**Decisión:** separador `;`; todo texto que empieza con `= + - @` tab o CR lleva un apóstrofe delante; los números no se tocan.
+**Descartada:** entrecomillar: Excel igual evalúa la fórmula.
+
+## Auto de la evaluación baja al sumar la familia alias
+**Contexto:** la familia `alias` (5 % de los abonos) nunca llega a "auto" por diseño.
+**Decisión:** esa porción sale de los casos que antes eran "exacto_rut_folio", así que el número de "auto" baja (semilla 1: 117 → 102) sin que baje la precisión (100 %, 0 incorrectos). No es una regresión.
+**Descartada:** ajustar el generador para conservar los 117.
