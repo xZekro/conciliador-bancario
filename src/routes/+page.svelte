@@ -23,6 +23,7 @@
 	const ESTADO: Record<string, string> = { auto: 'Automático', revisar: 'Revisar', aprobado: 'Aprobado' };
 	const sum = (xs: { monto: number }[]) => xs.reduce((s, x) => s + x.monto, 0);
 	const conciliado = $derived(sum(res.matches.map((m) => mov(m.movementId))));
+	const ratio = $derived(sum(movs) > 0 ? conciliado / sum(movs) : 0);
 	const auto = $derived(res.matches.filter((m) => m.status === 'auto').length);
 	const aprobados = $derived(res.matches.filter((m) => m.status === 'aprobado').length);
 	const folios = (ids: string[]) => ids.map((id) => inv(id).folio).join(', ');
@@ -46,15 +47,16 @@
 <svelte:head><title>Conciliador bancario</title></svelte:head>
 
 <main>
-	<header>
+	<header class="hero rise">
+		<span class="kicker">Datos de ejemplo ficticios</span>
 		<h1>Conciliador bancario</h1>
 		<p>
 			Cruza los abonos de una cartola con las facturas por cobrar. Cada propuesta explica
-			<em>por qué</em> coincide; lo dudoso queda para revisión humana. Datos de ejemplo ficticios.
+			<em>por qué</em> coincide; lo dudoso queda para revisión humana.
 		</p>
 	</header>
 
-	<section class="controls" aria-label="Datos y umbral">
+	<section class="controls rise" style="--i:1" aria-label="Datos y umbral">
 		<label>Cartola (CSV) <input type="file" accept=".csv" onchange={(e) => load(e, 'cartola')} /></label>
 		<label>Facturas (CSV) <input type="file" accept=".csv" onchange={(e) => load(e, 'facturas')} /></label>
 		<label>
@@ -79,12 +81,15 @@
 		{#if app.pm.skipped > 0}<p><small>{app.pm.skipped} cargo(s) de la cartola se ignoraron: solo se concilian abonos.</small></p>{/if}
 	</div>
 
-	<section class="stats">
-		<div><b>{res.matches.length}</b><span>de {movs.length} abonos propuestos</span></div>
-		<div><b>{auto}</b><span>automáticos</span></div>
-		<div><b>{res.matches.length - auto - aprobados}</b><span>a revisar</span></div>
-		<div><b>{aprobados}</b><span>aprobados por una persona</span></div>
-		<div><b>{clp(conciliado)}</b><span>conciliado de {clp(sum(movs))}</span></div>
+	<section class="stats" aria-label="Resumen">
+		<div class="rise" style="--i:2"><b>{res.matches.length}</b><span>de {movs.length} abonos propuestos</span></div>
+		<div class="rise t-ok" style="--i:3"><b>{auto}</b><span>automáticos</span></div>
+		<div class="rise t-warn" style="--i:4"><b>{res.matches.length - auto - aprobados}</b><span>a revisar</span></div>
+		<div class="rise t-info" style="--i:5"><b>{aprobados}</b><span>aprobados por una persona</span></div>
+		<div class="rise" style="--i:6">
+			<b>{clp(conciliado)}</b><span>conciliado de {clp(sum(movs))}</span>
+			<div class="meter" role="img" aria-label="{Math.round(ratio * 100)} % del monto conciliado"><i style="--v:{ratio}"></i></div>
+		</div>
 	</section>
 
 	<div class="head"><h2>Conciliaciones propuestas</h2><button type="button" onclick={exportar}>Exportar CSV</button></div>
@@ -112,7 +117,7 @@
 						<td class="num">{m.score}</td>
 						<td><span class="badge {m.status}">{ESTADO[m.status]}</span></td>
 						<td><ul>{#each m.reasons as r}<li>{r}</li>{/each}</ul></td>
-						<td class="acts">
+						<td><div class="acts">
 							{#if m.status !== 'aprobado'}
 								<button type="button" onclick={() => app.aprobar(m)} aria-label="Aprobar folio {folios(m.invoiceIds)}">Aprobar</button>
 								{#if app.puedeRecordar(m)}
@@ -120,7 +125,7 @@
 								{/if}
 							{/if}
 							<button type="button" onclick={() => app.rechazar(m)} aria-label="Rechazar folio {folios(m.invoiceIds)}">Rechazar</button>
-						</td>
+						</div></td>
 					</tr>
 				{/each}
 			</tbody>
@@ -180,37 +185,3 @@
 		{/if}
 	</section>
 </main>
-
-<style>
-	:global(body) { font-family: system-ui, sans-serif; margin: 0; background: #f6f7f9; color: #1c2430; }
-	main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
-	h1 { margin: 0 0 4px; }
-	header p { color: #5a6573; max-width: 70ch; }
-	.controls { display: flex; flex-wrap: wrap; gap: 20px; background: #fff; padding: 14px 16px; border-radius: 10px; margin: 16px 0; }
-	.controls label { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
-	.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 8px; }
-	.stats div { background: #fff; border-radius: 10px; padding: 12px 16px; display: flex; flex-direction: column; }
-	.stats b { font-size: 22px; }
-	.stats span { color: #5a6573; font-size: 13px; }
-	.table { overflow-x: auto; background: #fff; border-radius: 10px; }
-	table { border-collapse: collapse; width: 100%; font-size: 14px; }
-	th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid #eceff3; vertical-align: top; }
-	.num { text-align: right; white-space: nowrap; }
-	small { color: #5a6573; }
-	ul { margin: 0; padding-left: 16px; }
-	ul.plain { list-style: none; padding: 0; background: #fff; border-radius: 10px; }
-	ul.plain li { padding: 10px 12px; border-bottom: 1px solid #eceff3; font-size: 14px; }
-	.badge { padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-	.badge.auto { background: #dcf5e4; color: #14663a; }
-	.badge.aprobado { background: #d9e6ff; color: #1c3f99; }
-	.badge.revisar { background: #fff0c9; color: #7a5200; }
-	.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-	.acts { display: flex; flex-direction: column; gap: 4px; }
-	.anulada { color: #5a6573; text-decoration: line-through; }
-	button { font: inherit; font-size: 13px; padding: 4px 10px; border-radius: 6px; border: 1px solid #b7c0cc; background: #fff; cursor: pointer; }
-	button:focus-visible { outline: 2px solid #1c4fd8; outline-offset: 2px; }
-	.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-	.problems:not(:empty) { background: #fff4f2; border: 1px solid #f0c4bd; border-radius: 10px; padding: 4px 16px 8px; margin-bottom: 16px; }
-	.problems h2 { font-size: 16px; }
-	.two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 24px; }
-</style>
