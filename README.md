@@ -48,6 +48,18 @@ Los montos se interpretan como pesos enteros. Ante la duda se rechaza la fila (n
 
 Las filas con monto rechazado no se convierten en movimientos ni facturas.
 
+## ¿Cómo sé que funciona?
+
+`npm run eval` genera abonos y facturas ficticios con la respuesta correcta conocida (nueve familias de casos: pago exacto, solo nombre truncado, RUT sin formato, folio suelto, montos repetidos, pagos agrupados, folio contradictorio, ruido bancario y terceros) y compara lo que decide el conciliador contra esa respuesta. El generador usa un PRNG propio con semilla, así que los números son reproducibles. Corre dentro de `npm test` y en CI, y falla si la precisión de los "auto" baja de 99 % o si la semilla 1 tiene algún "auto" equivocado.
+
+| Semilla | Abonos | Auto | Auto incorrectos | Precisión auto | Cobertura |
+|---|---:|---:|---:|---:|---:|
+| 1 | 300 | 124 | 0 | 100 % | 90 % |
+| 2 | 300 | 122 | 0 | 100 % | 90 % |
+| 3 | 300 | 127 | 0 | 100 % | 90 % |
+
+El detalle por familia y las limitaciones conocidas están en [docs/metrics.md](docs/metrics.md). Ojo: son datos sintéticos; la precisión real con una cartola de verdad puede ser menor.
+
 ## Decisiones de diseño
 
 - **Reglas explicables antes que un modelo**: en conciliación, quien revisa necesita saber el motivo, y un monto exacto + RUT es evidencia fuerte y barata. Un modelo de lenguaje podría añadirse *después* solo para los casos sin referencias, no para el camino principal.

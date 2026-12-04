@@ -15,3 +15,14 @@ Cada entrada: contexto, decisión y alternativa descartada.
 ## Candidatos y asignación en dos pasos
 **Contexto:** el deslizador del umbral recalculaba la combinatoria completa.
 **Decisión:** `candidates()` (caro, no depende del umbral automático) y `assign()` (barato, aplica asignación voraz y estados). La interfaz los separa en dos `$derived`.
+
+## Un "auto" sobre un caso ambiguo cuenta como error
+**Contexto:** en las métricas, un abono con dos facturas del mismo monto y glosa que no distingue puede "acertar" una factura por suerte.
+**Decisión:** esos casos se etiquetan `mustReview`: cualquier "auto" ahí cuenta como incorrecto aunque la factura coincida, igual que un "auto" sobre ruido o terceros. La precisión de los auto mide cuántas veces el sistema decidió sin tener derecho a hacerlo.
+**Descartada:** contar solo la factura elegida: premiaría la suerte y escondería decisiones no respaldadas por evidencia.
+
+## Datos sintéticos con semilla, sin dependencias
+**Contexto:** no hay cartolas reales que se puedan publicar, y no se agregan dependencias.
+**Decisión:** PRNG mulberry32 escrito a mano (con prueba de valor conocido) y un generador por familias registradas, con montos únicos para que cada caso tenga una única respuesta salvo que la familia sea ambigua a propósito.
+**Descartada:** usar los CSV de demostración como conjunto de prueba: son pocos y los escribí a mano mirando cómo decide el sistema.
+
