@@ -61,7 +61,7 @@ function render(runs: { seed: number; ev: Evaluation }[]): string {
 describe('evaluación con datos etiquetados', () => {
 	const runs = SEEDS.map((seed) => {
 		const g = generate(seed, { movements: N });
-		return { seed, ev: evaluate(reconcile(g.movements, g.invoices, { tolerancia: TOLERANCIA }), g.labels) };
+		return { seed, ev: evaluate(reconcile(g.movements, g.invoices, { tolerancia: TOLERANCIA, aliases: g.aliases }), g.labels) };
 	});
 
 	it('escribe docs/metrics.md', () => {
@@ -80,7 +80,7 @@ describe('evaluación con datos etiquetados', () => {
 	it('invariantes sobre datos generados: lo aplicado calza con el abono, no hay saldos negativos y parcial/tolerancia nunca son auto', () => {
 		for (const seed of SEEDS) {
 			const g = generate(seed, { movements: N });
-			const r = reconcile(g.movements, g.invoices, { tolerancia: TOLERANCIA });
+			const r = reconcile(g.movements, g.invoices, { tolerancia: TOLERANCIA, aliases: g.aliases });
 			const monto = new Map(g.movements.map((m) => [m.id, m.monto]));
 			for (const m of r.matches) {
 				const aplicado = Object.values(m.aplicado).reduce((a, b) => a + b, 0);
@@ -96,13 +96,28 @@ describe('evaluación con datos etiquetados', () => {
 		let typos = 0;
 		for (const seed of SEEDS) {
 			const g = generate(seed, { movements: N });
-			const r = reconcile(g.movements, g.invoices, { tolerancia: TOLERANCIA });
+			const r = reconcile(g.movements, g.invoices, { tolerancia: TOLERANCIA, aliases: g.aliases });
 			for (const l of g.labels.filter((x) => x.family === 'referencia' && x.mustReview)) {
 				typos++;
 				expect(r.matches.find((m) => m.movementId === l.movementId)?.status ?? 'revisar', `semilla ${seed} ${l.movementId}`).not.toBe('auto');
 			}
 		}
 		expect(typos).toBeGreaterThan(0);
+	});
+
+	it('alias: los pagadores confirmados existen en los datos, suman y nunca terminan en auto', () => {
+		let casos = 0;
+		for (const seed of SEEDS) {
+			const g = generate(seed, { movements: N });
+			const r = reconcile(g.movements, g.invoices, { tolerancia: TOLERANCIA, aliases: g.aliases });
+			for (const l of g.labels.filter((x) => x.family === 'alias')) {
+				casos++;
+				const m = r.matches.find((x) => x.movementId === l.movementId);
+				expect(m?.status, `semilla ${seed} ${l.movementId}`).toBe('revisar');
+				expect(m?.reasons.join(' ')).toMatch(/alias confirmado el 01-09-2026/);
+			}
+		}
+		expect(casos).toBeGreaterThan(0);
 	});
 
 	it('hay autos suficientes para que la métrica signifique algo', () => {

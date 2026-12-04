@@ -11,9 +11,9 @@ Generado por `npm run eval` (`src/lib/eval/eval.test.ts`) con datos sintéticos 
 
 | | Abonos | Auto | Auto incorrectos | Precisión auto | Revisar | Precisión revisar | Cobertura | Cobertura auto |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| semilla 1 | 300 | 117 | 0 | 100.0 % | 111 | 90.1 % | 87.1 % | 65.0 % |
-| semilla 2 | 300 | 114 | 0 | 100.0 % | 113 | 92.9 % | 88.0 % | 64.0 % |
-| semilla 3 | 300 | 110 | 0 | 100.0 % | 117 | 90.6 % | 86.7 % | 62.1 % |
+| semilla 1 | 300 | 102 | 0 | 100.0 % | 125 | 93.6 % | 88.0 % | 62.2 % |
+| semilla 2 | 300 | 103 | 0 | 100.0 % | 125 | 93.6 % | 88.4 % | 62.4 % |
+| semilla 3 | 300 | 95 | 0 | 100.0 % | 130 | 96.9 % | 88.8 % | 58.6 % |
 
 ## Por familia
 
@@ -21,55 +21,58 @@ Generado por `npm run eval` (`src/lib/eval/eval.test.ts`) con datos sintéticos 
 
 | Familia | Abonos | Auto | Auto incorrectos | Precisión auto | Revisar | Precisión revisar | Cobertura | Cobertura auto |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| exacto_rut_folio | 36 | 36 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
+| exacto_rut_folio | 21 | 21 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
 | solo_nombre_truncado | 36 | 0 | 0 | — | 36 | 100.0 % | 100.0 % | 0.0 % |
 | rut_sin_formato | 24 | 24 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
 | folio_corto | 18 | 0 | 0 | — | 18 | 100.0 % | 100.0 % | 0.0 % |
 | montos_repetidos | 21 | 0 | 0 | — | 0 | — | 0.0 % | — |
-| agrupado | 27 | 18 | 0 | 100.0 % | 9 | 100.0 % | 100.0 % | 66.7 % |
-| folio_contradictorio | 12 | 0 | 0 | — | 12 | 8.3 % | 8.3 % | — |
-| ruido_bancario | 27 | 0 | 0 | — | 0 | — | — | — |
-| tercero_sin_relacion | 24 | 0 | 0 | — | 0 | — | — | — |
-| parcial | 18 | 0 | 0 | — | 18 | 100.0 % | 100.0 % | — |
-| nota_credito | 21 | 21 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
-| tolerancia | 18 | 0 | 0 | — | 18 | 100.0 % | 100.0 % | — |
-| referencia | 18 | 18 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
-
-### Semilla 2
-
-| Familia | Abonos | Auto | Auto incorrectos | Precisión auto | Revisar | Precisión revisar | Cobertura | Cobertura auto |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| exacto_rut_folio | 36 | 36 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
-| solo_nombre_truncado | 36 | 0 | 0 | — | 36 | 100.0 % | 100.0 % | 0.0 % |
-| rut_sin_formato | 24 | 24 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
-| folio_corto | 18 | 0 | 0 | — | 18 | 100.0 % | 100.0 % | 0.0 % |
-| montos_repetidos | 21 | 0 | 0 | — | 0 | — | 0.0 % | — |
-| agrupado | 27 | 17 | 0 | 100.0 % | 10 | 100.0 % | 100.0 % | 63.0 % |
+| agrupado | 27 | 19 | 0 | 100.0 % | 8 | 100.0 % | 100.0 % | 70.4 % |
 | folio_contradictorio | 12 | 0 | 0 | — | 12 | 33.3 % | 33.3 % | — |
 | ruido_bancario | 27 | 0 | 0 | — | 0 | — | — | — |
 | tercero_sin_relacion | 24 | 0 | 0 | — | 0 | — | — | — |
 | parcial | 18 | 0 | 0 | — | 18 | 100.0 % | 100.0 % | — |
 | nota_credito | 21 | 21 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
 | tolerancia | 18 | 0 | 0 | — | 18 | 100.0 % | 100.0 % | — |
-| referencia | 18 | 16 | 0 | 100.0 % | 1 | 100.0 % | 94.4 % | 100.0 % |
+| referencia | 18 | 17 | 0 | 100.0 % | 0 | — | 94.4 % | 100.0 % |
+| alias | 15 | 0 | 0 | — | 15 | 100.0 % | 100.0 % | — |
 
-### Semilla 3
+### Semilla 2
 
 | Familia | Abonos | Auto | Auto incorrectos | Precisión auto | Revisar | Precisión revisar | Cobertura | Cobertura auto |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| exacto_rut_folio | 36 | 36 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
+| exacto_rut_folio | 21 | 21 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
 | solo_nombre_truncado | 36 | 0 | 0 | — | 36 | 100.0 % | 100.0 % | 0.0 % |
 | rut_sin_formato | 24 | 24 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
 | folio_corto | 18 | 0 | 0 | — | 18 | 100.0 % | 100.0 % | 0.0 % |
 | montos_repetidos | 21 | 0 | 0 | — | 0 | — | 0.0 % | — |
-| agrupado | 27 | 14 | 0 | 100.0 % | 13 | 100.0 % | 100.0 % | 51.9 % |
-| folio_contradictorio | 12 | 0 | 0 | — | 12 | 8.3 % | 8.3 % | — |
+| agrupado | 27 | 19 | 0 | 100.0 % | 8 | 100.0 % | 100.0 % | 70.4 % |
+| folio_contradictorio | 12 | 0 | 0 | — | 12 | 33.3 % | 33.3 % | — |
 | ruido_bancario | 27 | 0 | 0 | — | 0 | — | — | — |
 | tercero_sin_relacion | 24 | 0 | 0 | — | 0 | — | — | — |
 | parcial | 18 | 0 | 0 | — | 18 | 100.0 % | 100.0 % | — |
 | nota_credito | 21 | 21 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
 | tolerancia | 18 | 0 | 0 | — | 18 | 100.0 % | 100.0 % | — |
-| referencia | 18 | 15 | 0 | 100.0 % | 2 | 100.0 % | 94.4 % | 100.0 % |
+| referencia | 18 | 18 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
+| alias | 15 | 0 | 0 | — | 15 | 100.0 % | 100.0 % | — |
+
+### Semilla 3
+
+| Familia | Abonos | Auto | Auto incorrectos | Precisión auto | Revisar | Precisión revisar | Cobertura | Cobertura auto |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| exacto_rut_folio | 21 | 21 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
+| solo_nombre_truncado | 36 | 0 | 0 | — | 36 | 100.0 % | 100.0 % | 0.0 % |
+| rut_sin_formato | 24 | 24 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
+| folio_corto | 18 | 0 | 0 | — | 18 | 100.0 % | 100.0 % | 0.0 % |
+| montos_repetidos | 21 | 0 | 0 | — | 0 | — | 0.0 % | — |
+| agrupado | 27 | 14 | 0 | 100.0 % | 13 | 100.0 % | 100.0 % | 51.9 % |
+| folio_contradictorio | 12 | 0 | 0 | — | 12 | 66.7 % | 66.7 % | — |
+| ruido_bancario | 27 | 0 | 0 | — | 0 | — | — | — |
+| tercero_sin_relacion | 24 | 0 | 0 | — | 0 | — | — | — |
+| parcial | 18 | 0 | 0 | — | 18 | 100.0 % | 100.0 % | — |
+| nota_credito | 21 | 21 | 0 | 100.0 % | 0 | — | 100.0 % | 100.0 % |
+| tolerancia | 18 | 0 | 0 | — | 18 | 100.0 % | 100.0 % | — |
+| referencia | 18 | 15 | 0 | 100.0 % | 0 | — | 83.3 % | 100.0 % |
+| alias | 15 | 0 | 0 | — | 15 | 100.0 % | 100.0 % | — |
 
 ## Limitaciones conocidas
 

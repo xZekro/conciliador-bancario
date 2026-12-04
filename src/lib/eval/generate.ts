@@ -1,6 +1,7 @@
 import { rutDv } from '../core/normalize';
 import { paymentRef } from '../core/reference';
-import type { Invoice, Movement } from '../core/types';
+import { pagadorKey } from '../core/alias';
+import type { Alias, Invoice, Movement } from '../core/types';
 import type { Label } from './metrics';
 import { rng, type Rng } from './random';
 
@@ -14,6 +15,8 @@ export interface Generated {
 	movements: Movement[];
 	invoices: Invoice[];
 	labels: Label[];
+	/** Pagadores confirmados por una persona (solo los crea la familia `alias`). */
+	aliases: Alias[];
 }
 
 export interface GenOptions {
@@ -37,6 +40,8 @@ export interface Ctx {
 	addMovement(m: { glosa: string; monto: number; fecha: string }, label: { expected: string[] | null; family: string; mustReview?: boolean }): void;
 	/** Fecha de pago plausible para una factura (entre 3 y 45 días después de emitirla). */
 	payDate(inv: Invoice): string;
+	/** Registra un pagador confirmado para el cliente. */
+	addAlias(a: Alias): void;
 	/** 0–2 facturas más abiertas del mismo cliente, con otros montos. */
 	distractors(c: Client, p?: number): Invoice[];
 }
@@ -88,7 +93,8 @@ export const DEFAULT_MIX: Record<string, number> = {
 	parcial: 0.06,
 	nota_credito: 0.07,
 	tolerancia: 0.06,
-	referencia: 0.06
+	referencia: 0.06,
+	alias: 0.05
 };
 
 const exacto: FamilyFn = (c) => {
@@ -255,6 +261,20 @@ const referencia: FamilyFn = (c) => {
 	);
 };
 
+/**
+ * Una persona (no la empresa) paga por el cliente y su nombre ya fue confirmado como alias.
+ * La glosa no trae RUT, folio ni referencia: el alias solo suma, así que lo correcto es 'revisar'.
+ */
+const alias: FamilyFn = (c) => {
+	const cl = c.client();
+	const inv = c.invoice(cl);
+	c.distractors(cl, 0.3);
+	const persona = c.r.pick(THIRD).toUpperCase();
+	const glosa = `TRANSF ${persona}`;
+	c.addAlias({ pagadorKey: pagadorKey(glosa), rut: cl.rut, confirmadoEl: '2026-09-01' });
+	c.addMovement({ glosa, monto: inv.monto, fecha: c.payDate(inv) }, { expected: [inv.id], family: 'alias', mustReview: true });
+};
+
 export const FAMILIES: Record<string, FamilyFn> = {
 	exacto_rut_folio: exacto,
 	solo_nombre_truncado: nombreTruncado,
@@ -268,7 +288,8 @@ export const FAMILIES: Record<string, FamilyFn> = {
 	parcial,
 	nota_credito: notaCredito,
 	tolerancia,
-	referencia
+	referencia,
+	alias
 };
 
 export function generate(seed: number, opts: GenOptions = {}): Generated {
@@ -279,6 +300,7 @@ export function generate(seed: number, opts: GenOptions = {}): Generated {
 	const invoices: Invoice[] = [];
 	const movements: Movement[] = [];
 	const labels: Label[] = [];
+	const aliases: Alias[] = [];
 	const usedNames = new Set<string>();
 	const usedRuts = new Set<string>();
 	const usedAmounts = new Set<number>();
@@ -352,6 +374,7 @@ export function generate(seed: number, opts: GenOptions = {}): Generated {
 		claim,
 		creditNote,
 		payDate: (inv) => addDays(inv.emision, r.int(3, 45)),
+		addAlias: (a) => void aliases.push(a),
 		distractors: (c, p = 0.4) => (r.chance(p) ? Array.from({ length: r.int(1, 2) }, () => invoice(c)) : []),
 		addMovement: (m, l) => {
 			const id = `t${tmp++}`;
@@ -381,5 +404,5 @@ export function generate(seed: number, opts: GenOptions = {}): Generated {
 		movementId: mid.get(l.movementId) as string, // siempre existe: lo creó addMovement junto con la etiqueta
 		expected: l.expected ? { invoiceIds: l.expected.invoiceIds.map((x) => fid.get(x) as string) } : null
 	}));
-	return { movements: mvs, invoices: ivs, labels: lbs };
+	return { movements: mvs, invoices: ivs, labels: lbs, aliases };
 }
