@@ -1,4 +1,5 @@
 import { rutDv } from '../core/normalize';
+import { paymentRef } from '../core/reference';
 import type { Invoice, Movement } from '../core/types';
 import type { Label } from './metrics';
 import { rng, type Rng } from './random';
@@ -75,7 +76,7 @@ export function hasOtherSubset(amounts: number[], chosen: number[], target: numb
 
 /** Proporciones por defecto. Las familias que agregan fases posteriores se registran en FAMILIES/DEFAULT_MIX. */
 export const DEFAULT_MIX: Record<string, number> = {
-	exacto_rut_folio: 0.18,
+	exacto_rut_folio: 0.12,
 	solo_nombre_truncado: 0.12,
 	rut_sin_formato: 0.08,
 	folio_corto: 0.06,
@@ -86,7 +87,8 @@ export const DEFAULT_MIX: Record<string, number> = {
 	tercero_sin_relacion: 0.08,
 	parcial: 0.06,
 	nota_credito: 0.07,
-	tolerancia: 0.06
+	tolerancia: 0.06,
+	referencia: 0.06
 };
 
 const exacto: FamilyFn = (c) => {
@@ -226,6 +228,33 @@ const tolerancia: FamilyFn = (c) => {
 	}
 };
 
+/**
+ * El cliente copió la referencia de pago en la glosa (sin RUT). El 10 % tiene un error de tipeo:
+ * un dígito del folio o el dígito verificador cambiado. Ahí lo correcto es 'revisar', nunca 'auto'.
+ */
+const referencia: FamilyFn = (c) => {
+	const cl = c.client();
+	const inv = c.invoice(cl);
+	c.distractors(cl, 0.3);
+	let ref = paymentRef(inv);
+	const typo = c.r.chance(0.1);
+	if (typo) {
+		const digits = ref.slice(1, -2); // folio
+		const dv = ref.slice(-1);
+		if (c.r.chance(0.5)) {
+			const i = c.r.int(0, digits.length - 1);
+			const d = (Number(digits[i]) + c.r.int(1, 9)) % 10;
+			ref = `F${digits.slice(0, i)}${d}${digits.slice(i + 1)}-${dv}`;
+		} else {
+			ref = `F${digits}-${dv === '0' ? '1' : '0'}`;
+		}
+	}
+	c.addMovement(
+		{ glosa: c.r.pick([`TRANSF ${ref}`, `PAGO ${ref}`, `TEF ${cl.name.toUpperCase().slice(0, 12)} ${ref}`]), monto: inv.monto, fecha: c.payDate(inv) },
+		{ expected: [inv.id], family: 'referencia', ...(typo ? { mustReview: true } : {}) }
+	);
+};
+
 export const FAMILIES: Record<string, FamilyFn> = {
 	exacto_rut_folio: exacto,
 	solo_nombre_truncado: nombreTruncado,
@@ -238,7 +267,8 @@ export const FAMILIES: Record<string, FamilyFn> = {
 	tercero_sin_relacion: terceroSinRelacion,
 	parcial,
 	nota_credito: notaCredito,
-	tolerancia
+	tolerancia,
+	referencia
 };
 
 export function generate(seed: number, opts: GenOptions = {}): Generated {

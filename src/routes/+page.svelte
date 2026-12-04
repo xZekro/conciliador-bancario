@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { parseInvoices, parseMovements } from '../lib/core/csv';
 	import { formatClp as clp } from '../lib/core/normalize';
+	import { paymentRef } from '../lib/core/reference';
 	import { assign, candidates } from '../lib/core/reconcile';
 	import cartolaDemo from '../lib/data/cartola.csv?raw';
 	import facturasDemo from '../lib/data/facturas.csv?raw';
@@ -123,7 +124,7 @@
 			<h2>Facturas pendientes ({res.unmatchedInvoices.length})</h2>
 			<ul class="plain">
 				{#each res.unmatchedInvoices as i (i.id)}
-					<li>#{i.folio} · {clp(res.saldos[i.id])} por cobrar{#if res.saldos[i.id] !== i.monto} <small>(factura de {clp(i.monto)})</small>{/if} · {i.razonSocial}</li>
+					<li>#{i.folio} · {clp(res.saldos[i.id])} por cobrar{#if res.saldos[i.id] !== i.monto} <small>(factura de {clp(i.monto)})</small>{/if} · {i.razonSocial} · <small>referencia <code>{paymentRef(i)}</code></small></li>
 				{/each}
 			</ul>
 			{#if res.ncSinAplicar.length > 0}

@@ -1,5 +1,5 @@
-import { cleanRut, findRuts, formatClp } from './normalize';
-import { RULES, contextFor, evaluateRules, glosaNumbers, normFolio } from './rules';
+import { cleanRut, findRuts, formatClp, normFolio } from './normalize';
+import { RULES, contextFor, evaluateRules, glosaFolios } from './rules';
 import type { Invoice, Match, MatchKind, Movement, Options, Result } from './types';
 
 export const DEFAULTS: Options = { autoThreshold: 80, minThreshold: 55, maxGroup: 6, tolerancia: 0 };
@@ -145,7 +145,7 @@ export function candidates(movements: Movement[], invoices: Invoice[], opts: Par
 			for (const inv of [...(byAmount.get(mov.monto + d) ?? []), ...(byAmount.get(mov.monto - d) ?? [])]) add(mov, [inv], 'tolerancia', mov.monto - inv.monto, applied([inv]));
 
 		const glosaRuts = new Set<string>(findRuts(mov.glosa));
-		const nums = glosaNumbers(mov);
+		const nums = glosaFolios(mov);
 		// Pago parcial: abono menor que el neto, y la glosa trae el RUT del cliente Y el folio de la factura.
 		if (mov.monto > 0)
 			for (const n of nums)

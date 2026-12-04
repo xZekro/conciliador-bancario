@@ -1,4 +1,5 @@
-import { cleanRut, daysBetween, findRuts, formatClp, nameSimilarity, stripRuts } from './normalize';
+import { cleanRut, daysBetween, findRuts, formatClp, nameSimilarity, normFolio, stripRuts } from './normalize';
+import { findRefs, stripRefs, type FoundRefs } from './reference';
 import type { Invoice, MatchKind, Movement } from './types';
 
 /**
@@ -23,6 +24,8 @@ export interface RuleContext {
 	ruts: string[];
 	/** Rachas de dígitos de la glosa sin RUT y sin ceros a la izquierda. */
 	nums: Set<string>;
+	/** Referencias de pago ("F1001-4") de la glosa, válidas e inválidas. */
+	refs: FoundRefs;
 	/** Tipo de calce que se está evaluando. */
 	kind: MatchKind;
 	/** Abono menos la suma de los netos: 0 en exacto/agrupado, distinto de 0 en tolerancia, negativo en parcial. */
@@ -34,13 +37,13 @@ export interface Rule {
 	evaluate(ctx: RuleContext): Signal | null;
 }
 
-/** Folio sin ceros a la izquierda ("001001" → "1001"). */
-export const normFolio = (s: string): string => s.trim().replace(/^0+(?=\d)/, '');
+export { normFolio };
 
 const numbersCache = new WeakMap<Movement, Set<string>>();
 /**
  * Números sueltos de la glosa, sin ceros a la izquierda y DESPUÉS de quitar los RUT detectados
  * (si no, el folio "1" calzaría con el "-1" de un RUT y el "456" con "79.456.780-8").
+ * Las referencias de pago ("F1001-4") también se quitan: tienen su propia regla y no deben contar dos veces.
  * Decisión: cada racha de dígitos cuenta como candidato, con o sin prefijo pegado
  * ("FACT 1001", "F1001", "FAC1001", "N°1001"): /\d+/g ya ignora las letras, así que no hace falta
  * una lista de prefijos. Un folio contenido en una racha más larga ("10010") no calza.
@@ -49,7 +52,7 @@ const numbersCache = new WeakMap<Movement, Set<string>>();
 export function glosaNumbers(mov: Movement): Set<string> {
 	let set = numbersCache.get(mov);
 	if (!set) {
-		set = new Set((stripRuts(mov.glosa).match(/\d+/g) ?? []).map(normFolio));
+		set = new Set((stripRefs(stripRuts(mov.glosa)).match(/\d+/g) ?? []).map(normFolio));
 		numbersCache.set(mov, set);
 	}
 	return set;
@@ -62,7 +65,12 @@ export function contextFor(
 	kind: MatchKind = invs.length > 1 ? 'agrupado' : 'exacto',
 	diff = 0
 ): RuleContext {
-	return { mov, invs, byRut, ruts: findRuts(mov.glosa), nums: glosaNumbers(mov), kind, diff };
+	return { mov, invs, byRut, ruts: findRuts(mov.glosa), nums: glosaNumbers(mov), refs: findRefs(mov.glosa), kind, diff };
+}
+
+/** Folios que la glosa nombra, sueltos o dentro de una referencia de pago válida. */
+export function glosaFolios(mov: Movement): Set<string> {
+	return new Set([...glosaNumbers(mov), ...findRefs(mov.glosa).refs.map((r) => r.folio)]);
 }
 
 const hasFolio = (i: Invoice) => i.folio.trim() !== '';
@@ -101,6 +109,14 @@ export const RULES: Rule[] = [
 		}
 	},
 	{
+		// La referencia de pago ("F1001-4") es la señal más fuerte: trae el folio y un dígito que detecta errores de tipeo.
+		id: 'referencia',
+		evaluate: ({ invs, refs }) => {
+			const hit = refs.refs.find((r) => invs.some((i) => hasFolio(i) && normFolio(i.folio) === r.folio));
+			return hit ? { points: 50, kind: 'favor', reason: `referencia de pago ${hit.text}` } : null;
+		}
+	},
+	{
 		// Evidencia en contra: la glosa nombra el folio de OTRA factura abierta del mismo RUT que no
 		// está en el conjunto propuesto (p. ej. 2001 vs 2002 que difieren en $1). Resta y bloquea 'auto'.
 		id: 'folio_contradictorio',
@@ -118,6 +134,30 @@ export const RULES: Rule[] = [
 						reason: `la glosa refiere al folio ${others.map((i) => i.folio).join(', ')}`
 					};
 		}
+	},
+	{
+		// La glosa trae una referencia válida, pero de una factura que no está en el conjunto propuesto.
+		id: 'referencia_ajena',
+		evaluate: ({ invs, refs }) => {
+			const mine = new Set(invs.filter(hasFolio).map((i) => normFolio(i.folio)));
+			const other = refs.refs.filter((r) => !mine.has(r.folio));
+			return other.length === 0
+				? null
+				: { points: -30, kind: 'contra', blocksAuto: true, reason: `la referencia ${other.map((r) => r.text).join(', ')} corresponde a otra factura` };
+		}
+	},
+	{
+		// Parece una referencia pero el dígito no calza: no suma, y nada del abono se concilia solo.
+		id: 'referencia_invalida',
+		evaluate: ({ refs }) =>
+			refs.invalidRefs.length === 0
+				? null
+				: {
+						points: 0,
+						kind: 'contra',
+						blocksAuto: true,
+						reason: `referencia ${refs.invalidRefs.map((r) => r.text).join(', ')} con dígito verificador inválido (¿error de tipeo?)`
+					}
 	},
 	{
 		id: 'nombre',

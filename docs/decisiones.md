@@ -36,3 +36,8 @@ Cada entrada: contexto, decisión y alternativa descartada.
 **Contexto:** una NC rebaja la factura que referencia; cobrar el bruto sería pedir de más.
 **Decisión:** la NC descuenta del documento con el mismo RUT y folio de referencia, solo si es único y su monto cabe en el neto; si no, queda en "NC sin aplicar" y no descuenta nada. Los saldos incluyen lo propuesto (auto y revisar) para no ofrecer dos veces la misma plata. El abono parcial exige RUT y folio en la glosa, es siempre "revisar" y se propone a lo más uno por factura por corrida.
 **Descartada:** aplicar la NC por RUT y monto aproximado: sin referencia explícita es adivinar.
+
+## Referencia de pago con dígito verificador
+**Contexto:** se pide al cliente que copie un código en la glosa; si lo teclea mal, no debe conciliarse con otra factura.
+**Decisión:** `F{folio}-{dv}` con módulo 11 sobre el folio (el mismo cálculo del RUT). Una referencia válida suma 50 puntos y reemplaza al folio suelto (sus dígitos no se cuentan dos veces); una válida de otra factura resta 30 y bloquea "auto"; una con dígito inválido no suma, bloquea "auto" en todas las propuestas de ese abono y avisa de un posible error de tipeo. Con monto exacto y referencia válida se llega a "auto" sin RUT.
+**Descartada:** buscar la factura "más parecida" a una referencia inválida: corregir un error de tipeo por adivinanza es justo lo que no se quiere automatizar.

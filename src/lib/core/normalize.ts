@@ -161,3 +161,6 @@ export function formatClp(n: number): string {
 	const digits = String(Math.abs(Math.round(n))).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 	return `${n < 0 ? '-' : ''}$${digits}`;
 }
+
+/** Folio sin ceros a la izquierda ("001001" → "1001"). */
+export const normFolio = (s: string): string => s.trim().replace(/^0+(?=\d)/, '');

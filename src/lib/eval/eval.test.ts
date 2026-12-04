@@ -92,6 +92,19 @@ describe('evaluación con datos etiquetados', () => {
 		}
 	});
 
+	it('referencia: los errores de tipeo existen en los datos y ninguno termina en auto', () => {
+		let typos = 0;
+		for (const seed of SEEDS) {
+			const g = generate(seed, { movements: N });
+			const r = reconcile(g.movements, g.invoices, { tolerancia: TOLERANCIA });
+			for (const l of g.labels.filter((x) => x.family === 'referencia' && x.mustReview)) {
+				typos++;
+				expect(r.matches.find((m) => m.movementId === l.movementId)?.status ?? 'revisar', `semilla ${seed} ${l.movementId}`).not.toBe('auto');
+			}
+		}
+		expect(typos).toBeGreaterThan(0);
+	});
+
 	it('hay autos suficientes para que la métrica signifique algo', () => {
 		for (const { ev } of runs) expect(ev.overall.nAuto).toBeGreaterThan(50);
 	});

@@ -66,6 +66,12 @@ describe('reconcile (datos de ejemplo)', () => {
 		expect(m.status).toBe('revisar'); // no puede saber cuál de las dos: lo marca para revisión
 		expect(res.unmatchedInvoices.map((i) => i.folio)).toContain('1009');
 	});
+	it('una glosa con solo la referencia de pago (sin RUT ni nombre) concilia sola', () => {
+		const m = matchOf(byMov('2026-11-13', 'F1014-6'))!;
+		expect(folios(m.invoiceIds)).toEqual(['1014']);
+		expect(m.status).toBe('auto');
+		expect(m.reasons).toContain('referencia de pago F1014-6');
+	});
 	it('ruido bancario y transferencias de terceros quedan sin conciliar', () => {
 		const glosas = res.unmatchedMovements.map((m) => m.glosa);
 		expect(glosas.some((g) => g.includes('INTERESES'))).toBe(true);
