@@ -29,6 +29,10 @@ export interface Ctx {
 	/** Factura nueva de un cliente; `monto` por defecto es un monto único. */
 	invoice(c: Client, monto?: number): Invoice;
 	amount(): number;
+	/** Reserva un monto derivado (p. ej. el neto de una NC); false si ya lo usa otro documento o abono. */
+	claim(monto: number): boolean;
+	/** Nota de crédito (tipo 61) que descuenta `monto` de la factura `inv`. */
+	creditNote(inv: Invoice, monto: number): Invoice;
 	addMovement(m: { glosa: string; monto: number; fecha: string }, label: { expected: string[] | null; family: string; mustReview?: boolean }): void;
 	/** Fecha de pago plausible para una factura (entre 3 y 45 días después de emitirla). */
 	payDate(inv: Invoice): string;
@@ -71,15 +75,18 @@ export function hasOtherSubset(amounts: number[], chosen: number[], target: numb
 
 /** Proporciones por defecto. Las familias que agregan fases posteriores se registran en FAMILIES/DEFAULT_MIX. */
 export const DEFAULT_MIX: Record<string, number> = {
-	exacto_rut_folio: 0.25,
-	solo_nombre_truncado: 0.15,
-	rut_sin_formato: 0.1,
-	folio_corto: 0.07,
-	montos_repetidos: 0.08,
-	agrupado: 0.1,
-	folio_contradictorio: 0.05,
-	ruido_bancario: 0.1,
-	tercero_sin_relacion: 0.1
+	exacto_rut_folio: 0.18,
+	solo_nombre_truncado: 0.12,
+	rut_sin_formato: 0.08,
+	folio_corto: 0.06,
+	montos_repetidos: 0.07,
+	agrupado: 0.09,
+	folio_contradictorio: 0.04,
+	ruido_bancario: 0.09,
+	tercero_sin_relacion: 0.08,
+	parcial: 0.06,
+	nota_credito: 0.07,
+	tolerancia: 0.06
 };
 
 const exacto: FamilyFn = (c) => {
@@ -179,6 +186,46 @@ const terceroSinRelacion: FamilyFn = (c) => {
 	c.addMovement({ glosa: `TRANSF ${c.r.pick(THIRD).toUpperCase()} ${dotted(body, rutDv(body))}`, monto, fecha }, { expected: null, family: 'tercero_sin_relacion' });
 };
 
+/** Abono menor que la factura, con RUT y folio en la glosa: siempre debe quedar en revisión, nunca en auto. */
+const parcial: FamilyFn = (c) => {
+	for (;;) {
+		const cl = c.client();
+		const inv = c.invoice(cl);
+		const monto = Math.floor((inv.monto * c.r.int(20, 80)) / 1000) * 10;
+		if (!c.claim(monto)) continue;
+		c.distractors(cl, 0.3);
+		c.addMovement({ glosa: `ABONO ${cl.rut} FACT ${inv.folio}`, monto, fecha: c.payDate(inv) }, { expected: [inv.id], family: 'parcial', mustReview: true });
+		return;
+	}
+};
+
+/** La factura tiene una NC: el cliente paga el neto. */
+const notaCredito: FamilyFn = (c) => {
+	for (;;) {
+		const cl = c.client();
+		const inv = c.invoice(cl);
+		const nc = Math.floor((inv.monto * c.r.int(5, 40)) / 1000) * 10;
+		if (!c.claim(inv.monto - nc)) continue;
+		c.creditNote(inv, nc);
+		c.distractors(cl, 0.3);
+		c.addMovement({ glosa: `TRANSF ${cl.rut} FACT ${inv.folio}`, monto: inv.monto - nc, fecha: c.payDate(inv) }, { expected: [inv.id], family: 'nota_credito' });
+		return;
+	}
+};
+
+/** Diferencia de $1 a $10 (redondeo, UF): se propone, pero siempre en revisión. */
+const tolerancia: FamilyFn = (c) => {
+	for (;;) {
+		const cl = c.client();
+		const inv = c.invoice(cl);
+		const monto = inv.monto + c.r.int(1, 10) * (c.r.chance(0.5) ? 1 : -1);
+		if (!c.claim(monto)) continue;
+		c.distractors(cl, 0.3);
+		c.addMovement({ glosa: `TRANSF ${cl.rut} FACT ${inv.folio}`, monto, fecha: c.payDate(inv) }, { expected: [inv.id], family: 'tolerancia', mustReview: true });
+		return;
+	}
+};
+
 export const FAMILIES: Record<string, FamilyFn> = {
 	exacto_rut_folio: exacto,
 	solo_nombre_truncado: nombreTruncado,
@@ -188,7 +235,10 @@ export const FAMILIES: Record<string, FamilyFn> = {
 	agrupado,
 	folio_contradictorio: folioContradictorio,
 	ruido_bancario: ruidoBancario,
-	tercero_sin_relacion: terceroSinRelacion
+	tercero_sin_relacion: terceroSinRelacion,
+	parcial,
+	nota_credito: notaCredito,
+	tolerancia
 };
 
 export function generate(seed: number, opts: GenOptions = {}): Generated {
@@ -213,6 +263,26 @@ export function generate(seed: number, opts: GenOptions = {}): Generated {
 				return a;
 			}
 		}
+	};
+	const claim = (monto: number): boolean => {
+		if (monto <= 0 || usedAmounts.has(monto)) return false;
+		usedAmounts.add(monto);
+		return true;
+	};
+	const creditNote = (inv: Invoice, monto: number): Invoice => {
+		folio += r.int(1, 7);
+		const n: Invoice = {
+			...inv,
+			id: `t${tmp++}`,
+			folio: String(folio),
+			monto,
+			saldo: monto,
+			tipoDte: 61,
+			folioReferencia: inv.folio,
+			emision: addDays(inv.emision, r.int(1, 10))
+		};
+		invoices.push(n);
+		return n;
 	};
 	const client = (): Client => {
 		let name: string;
@@ -249,6 +319,8 @@ export function generate(seed: number, opts: GenOptions = {}): Generated {
 		client,
 		invoice,
 		amount,
+		claim,
+		creditNote,
 		payDate: (inv) => addDays(inv.emision, r.int(3, 45)),
 		distractors: (c, p = 0.4) => (r.chance(p) ? Array.from({ length: r.int(1, 2) }, () => invoice(c)) : []),
 		addMovement: (m, l) => {

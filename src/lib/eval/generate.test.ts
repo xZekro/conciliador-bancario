@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { generate, FAMILIES, hasOtherSubset } from './generate';
 import { isValidRut } from '../core/normalize';
 
+/** Falla con un mensaje claro si falta algo (en vez de usar `!`). */
+function must<T>(x: T | undefined, what = 'valor'): T {
+	if (x === undefined) throw new Error(`falta ${what}`);
+	return x;
+}
+
 describe('generate', () => {
 	it('es determinista: misma semilla, mismos datos; otra semilla, otros', () => {
 		expect(generate(7, { movements: 60 })).toEqual(generate(7, { movements: 60 }));
@@ -23,27 +29,45 @@ describe('generate', () => {
 		}
 		expect(new Set(g.invoices.map((i) => i.folio)).size).toBe(g.invoices.length);
 	});
-	it('las etiquetas son coherentes: el monto del abono es la suma de las facturas esperadas', () => {
+	it('las etiquetas son coherentes con los montos según la familia', () => {
 		const g = generate(3, { movements: 300 });
 		const inv = new Map(g.invoices.map((i) => [i.id, i]));
 		const mov = new Map(g.movements.map((m) => [m.id, m]));
+		const credit = (i: { rut: string; folio: string }) =>
+			g.invoices.filter((n) => n.tipoDte === 61 && n.rut === i.rut && n.folioReferencia === i.folio).reduce((s, n) => s + n.monto, 0);
 		for (const l of g.labels) {
 			if (!l.expected) continue;
-			const sum = l.expected.invoiceIds.reduce((s, id) => s + (inv.get(id)?.monto ?? NaN), 0);
-			expect(sum, l.family).toBe(mov.get(l.movementId)?.monto);
+			const invs = l.expected.invoiceIds.map((id) => must(inv.get(id), `factura ${id}`));
+			const net = invs.reduce((s, i) => s + i.monto - credit(i), 0);
+			const monto = must(mov.get(l.movementId), `abono ${l.movementId}`).monto;
+			if (l.family === 'parcial') expect(monto, l.family).toBeLessThan(net);
+			else if (l.family === 'tolerancia') {
+				expect(Math.abs(monto - net), l.family).toBeGreaterThanOrEqual(1);
+				expect(Math.abs(monto - net), l.family).toBeLessThanOrEqual(10);
+			} else if (l.family === 'montos_repetidos' || l.family === 'folio_contradictorio') expect(monto).toBe(net);
+			else expect(net, l.family).toBe(monto);
 		}
 	});
 	it('respeta las proporciones y reparte entre todas las familias', () => {
 		const g = generate(1, { movements: 300 });
 		const count = (f: string) => g.labels.filter((l) => l.family === f).length;
 		for (const f of Object.keys(FAMILIES)) expect(count(f), f).toBeGreaterThan(0);
-		expect(count('ruido_bancario')).toBe(30);
+		expect(count('ruido_bancario')).toBe(27);
 	});
 	it('una familia desconocida falla en voz alta', () => {
 		expect(() => generate(1, { movements: 10, mix: { inventada: 0.5 } })).toThrow('inventada');
 	});
+	it('las notas de crédito referencian una factura del mismo RUT y la factura cubre su monto', () => {
+		const g = generate(4, { movements: 300 });
+		const ncs = g.invoices.filter((i) => i.tipoDte === 61);
+		expect(ncs.length).toBeGreaterThan(10);
+		for (const n of ncs) {
+			const f = must(g.invoices.find((i) => i.tipoDte === 33 && i.rut === n.rut && i.folio === n.folioReferencia), `factura de la NC ${n.folio}`);
+			expect(f.monto).toBeGreaterThan(n.monto);
+		}
+	});
 	it('los datos nuevos son facturas abiertas completas (saldo = monto, tipo 33)', () => {
-		for (const i of generate(1, { movements: 50 }).invoices) expect(i).toMatchObject({ tipoDte: 33, saldo: i.monto });
+		for (const i of generate(1, { movements: 50 }).invoices.filter((x) => x.tipoDte === 33)) expect(i).toMatchObject({ tipoDte: 33, saldo: i.monto });
 	});
 	it('hasOtherSubset detecta otra combinación que suma lo mismo', () => {
 		expect(hasOtherSubset([10, 20, 30], [10, 20], 30)).toBe(true);

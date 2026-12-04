@@ -11,12 +11,15 @@ import { evaluate, type Evaluation, type Metrics } from './metrics';
  */
 const SEEDS = [1, 2, 3];
 const N = 300;
+/** Tolerancia con la que se evalúa (la familia `tolerancia` genera diferencias de $1 a $10). */
+const TOLERANCIA = 10;
 
 /** Limitaciones conocidas: se muestran en docs/metrics.md. Si un caso falla, se documenta acá; no se ajusta el generador para esconderlo. */
 export const KNOWN_LIMITATIONS: string[] = [
 	'Los datos son sintéticos: los nombres, glosas y montos salen de un generador propio. La precisión medida es la de ese mundo simulado; con una cartola real puede ser menor.',
 	'`montos_repetidos`: si dos clientes deben el mismo monto y la glosa no dice quién paga, el abono queda sin propuesta (el puntaje máximo es 50, bajo el mínimo de 55). Es lo conservador, pero deja el trabajo al humano.',
 	'`solo_nombre_truncado` y `folio_corto` nunca llegan a "auto" (máximo ~70 puntos): sin RUT el sistema siempre pide revisión.',
+	'`folio_contradictorio` con tolerancia activa: si la factura que cita la glosa difiere en $1 del abono, el sistema propone esa (tolerancia, "revisar") y no la de monto exacto. Es una ambigüedad real —el pagador dice una factura y el monto dice otra— y siempre queda en revisión, pero la propuesta puede ser la equivocada.',
 	'Los abonos con ruido bancario o de terceros cuyo monto coincide por azar con una factura quedan sin propuesta porque no tienen RUT ni folio que los respalde; si lo tuvieran, el sistema no puede saber que es un tercero.'
 ];
 
@@ -33,7 +36,7 @@ function render(runs: { seed: number; ev: Evaluation }[]): string {
 	const out = [
 		'# Métricas del conciliador',
 		'',
-		'Generado por `npm run eval` (`src/lib/eval/eval.test.ts`) con datos sintéticos etiquetados. No editar a mano.',
+		'Generado por `npm run eval` (`src/lib/eval/eval.test.ts`) con datos sintéticos etiquetados y tolerancia de $10. No editar a mano.',
 		'',
 		'- **Precisión auto**: de los abonos que el sistema concilió solo, cuántos eran correctos. Un "auto" sobre un abono que no debía conciliarse, o sobre un caso ambiguo, cuenta como incorrecto.',
 		'- **Auto incorrectos**: el número que importa. Cada uno es un error que nadie revisó.',
@@ -58,7 +61,7 @@ function render(runs: { seed: number; ev: Evaluation }[]): string {
 describe('evaluación con datos etiquetados', () => {
 	const runs = SEEDS.map((seed) => {
 		const g = generate(seed, { movements: N });
-		return { seed, ev: evaluate(reconcile(g.movements, g.invoices), g.labels) };
+		return { seed, ev: evaluate(reconcile(g.movements, g.invoices, { tolerancia: TOLERANCIA }), g.labels) };
 	});
 
 	it('escribe docs/metrics.md', () => {
@@ -72,6 +75,21 @@ describe('evaluación con datos etiquetados', () => {
 
 	it('la semilla 1 no tiene ningún auto equivocado', () => {
 		expect(runs[0].ev.overall.autoWrong).toBe(0);
+	});
+
+	it('invariantes sobre datos generados: lo aplicado calza con el abono, no hay saldos negativos y parcial/tolerancia nunca son auto', () => {
+		for (const seed of SEEDS) {
+			const g = generate(seed, { movements: N });
+			const r = reconcile(g.movements, g.invoices, { tolerancia: TOLERANCIA });
+			const monto = new Map(g.movements.map((m) => [m.id, m.monto]));
+			for (const m of r.matches) {
+				const aplicado = Object.values(m.aplicado).reduce((a, b) => a + b, 0);
+				const abono = monto.get(m.movementId) ?? NaN;
+				expect(Math.abs(aplicado - abono), `seed ${seed} ${m.movementId}`).toBeLessThanOrEqual(m.kind === 'tolerancia' ? TOLERANCIA : 0);
+				if (m.kind === 'parcial' || m.kind === 'tolerancia') expect(m.status).toBe('revisar');
+			}
+			for (const [id, saldo] of Object.entries(r.saldos)) expect(saldo, `saldo de ${id}`).toBeGreaterThanOrEqual(0);
+		}
 	});
 
 	it('hay autos suficientes para que la métrica signifique algo', () => {
