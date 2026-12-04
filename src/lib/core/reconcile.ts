@@ -8,6 +8,8 @@ interface Candidate {
 	invoices: Invoice[];
 	score: number;
 	reasons: string[];
+	/** La glosa nombra otra factura del mismo cliente: nunca puede ser automático. */
+	contradicted: boolean;
 }
 
 /** Folio sin ceros a la izquierda ("001001" → "1001"). */
@@ -36,7 +38,11 @@ function glosaNumbers(mov: Movement): Set<string> {
  * Cada señal suma puntos y deja una razón legible: el resultado es explicable,
  * que es lo que necesita quien revisa una conciliación.
  */
-function score(mov: Movement, invs: Invoice[]): { score: number; reasons: string[] } | null {
+function score(
+	mov: Movement,
+	invs: Invoice[],
+	byRut: Map<string, Invoice[]>
+): { score: number; reasons: string[]; contradicted: boolean } | null {
 	const total = invs.reduce((s, i) => s + i.monto, 0);
 	if (total !== mov.monto) return null; // el monto debe calzar exacto
 	const reasons: string[] = [invs.length > 1 ? `la suma de ${invs.length} facturas calza con el monto` : 'monto exacto'];
@@ -53,6 +59,16 @@ function score(mov: Movement, invs: Invoice[]): { score: number; reasons: string
 		pts += invs.length > 1 ? 15 : 20;
 		reasons.push(`folio ${folios.map((f) => f.folio).join(', ')} en la glosa`);
 	}
+	// Evidencia en contra: la glosa nombra el folio de OTRA factura abierta del mismo RUT que no
+	// está en el conjunto propuesto (p. ej. 2001 vs 2002 que difieren en $1). Resta y bloquea 'auto'.
+	const proposed = new Set(invs.map((i) => normFolio(i.folio)));
+	const others = (byRut.get(cleanRut(invs[0].rut)) ?? []).filter(
+		(i) => i.folio.trim() !== '' && !proposed.has(normFolio(i.folio)) && nums.has(normFolio(i.folio))
+	);
+	if (others.length > 0) {
+		pts -= 25;
+		reasons.push(`la glosa refiere al folio ${others.map((i) => i.folio).join(', ')}`);
+	}
 	const sim = Math.max(...invs.map((i) => nameSimilarity(mov.glosa, i.razonSocial)));
 	if (sim > 0) {
 		pts += Math.round(sim * 15);
@@ -61,7 +77,7 @@ function score(mov: Movement, invs: Invoice[]): { score: number; reasons: string
 	const d = daysBetween(invs[0].emision, mov.fecha);
 	if (d >= 0 && d <= 90) pts += 5;
 	else reasons.push('fecha fuera del rango esperado');
-	return { score: Math.min(100, pts), reasons };
+	return { score: Math.min(100, pts), reasons, contradicted: others.length > 0 };
 }
 
 function subsets(items: Invoice[], max: number): Invoice[][] {
@@ -88,13 +104,13 @@ export function reconcile(movements: Movement[], invoices: Invoice[], opts: Part
 	for (const mov of movements) {
 		// 1 a 1: cualquier factura con ese monto; agrupado: facturas de un mismo RUT (acotado por maxGroup).
 		for (const inv of invoices) {
-			const s = score(mov, [inv]);
+			const s = score(mov, [inv], byRut);
 			if (s && s.score >= o.minThreshold) cands.push({ movement: mov, invoices: [inv], ...s });
 		}
 		for (const group of byRut.values()) {
 			if (group.length < 2 || group.length > 14) continue;
 			for (const sub of subsets(group, o.maxGroup)) {
-				const s = score(mov, sub);
+				const s = score(mov, sub, byRut);
 				if (s && s.score >= o.minThreshold) cands.push({ movement: mov, invoices: sub, ...s });
 			}
 		}
@@ -117,7 +133,7 @@ export function reconcile(movements: Movement[], invoices: Invoice[], opts: Part
 			movementId: c.movement.id,
 			invoiceIds: c.invoices.map((i) => i.id),
 			score: c.score,
-			status: c.score >= o.autoThreshold && !ambiguous ? 'auto' : 'revisar',
+			status: c.score >= o.autoThreshold && !ambiguous && !c.contradicted ? 'auto' : 'revisar',
 			reasons: ambiguous ? [...c.reasons, 'ambigua: hay otra factura igual de este cliente'] : c.reasons
 		});
 	}

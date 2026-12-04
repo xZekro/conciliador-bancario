@@ -58,3 +58,30 @@ describe('señal de folio en la glosa', () => {
 		}
 	});
 });
+
+describe('evidencia contradictoria: la glosa nombra otra factura del mismo cliente', () => {
+	const a = () => inv({ folio: '2001', monto: 1_000_000 });
+	const b = () => inv({ folio: '2002', monto: 999_999 });
+
+	it('2001 por $1.000.000 con glosa "FACT 2002" queda en revisar, con la razón', () => {
+		const m = only([mov({ glosa: 'TEF 76123450-1 FACT 2002' })], [a(), b()]);
+		expect(m.status).toBe('revisar');
+		expect(m.reasons).toContain('la glosa refiere al folio 2002');
+		expect(m.score).toBe(55); // 45 + 30 RUT + 5 fecha - 25
+	});
+	it('nunca es automático, ni bajando el umbral automático a 0', () => {
+		const r = reconcile([mov({ glosa: 'TEF 76123450-1 FACT 2002' })], [a(), b()], { autoThreshold: 0 });
+		expect(r.matches[0].status).toBe('revisar');
+	});
+	it('control: si el pago calza con la factura que la glosa nombra, no hay penalización', () => {
+		const m = only([mov({ glosa: 'TEF 76123450-1 FACT 2002', monto: 999_999 })], [a(), b()]);
+		expect(m.reasons.join(' ')).not.toMatch(/refiere/);
+		expect(m.status).toBe('auto');
+	});
+	it('control: el folio de una factura de OTRO RUT no penaliza', () => {
+		const otro = inv({ folio: '2002', rut: '79.456.780-8', monto: 999_999 });
+		const m = only([mov({ glosa: 'TEF 76123450-1 FACT 2002' })], [a(), otro]);
+		expect(m.reasons.join(' ')).not.toMatch(/refiere/);
+		expect(m.status).toBe('auto');
+	});
+});
