@@ -1,93 +1,94 @@
 # Conciliador bancario
 
-Cruza los **abonos de una cartola bancaria** con las **facturas por cobrar** y propone qué pago corresponde a qué factura, explicando *por qué*. Lo dudoso no se concilia solo: queda marcado para revisión humana.
+Una empresa que factura recibe transferencias con glosas desordenadas ("TEF 76123450-1 FERRETERIA LOS ANDES FACT 1001") y tiene que asociarlas a facturas a mano, en Excel. Mientras tanto, cobra facturas que quizá ya le pagaron. Este proyecto ataca las dos puntas: **ayuda al cliente a pagar con una referencia que se puede verificar** y **concilia lo que llega, explicando por qué**. Lo dudoso nunca se concilia solo.
 
-Mini proyecto en **TypeScript + SvelteKit (Svelte 5)**, con la lógica en un módulo puro y probado, pensado como ejemplo de cómo atacar un problema real de finanzas operativas en Chile (cobranza y conciliación).
+Hecho en **TypeScript + SvelteKit (Svelte 5)**, con el núcleo en un módulo puro y probado (`src/lib/core`: sin DOM, sin `localStorage`, sin reloj). Todos los datos son ficticios.
 
-![captura](docs/captura.png)
+![Conciliación](docs/conciliacion.png)
 
-## Qué resuelve
+## El flujo
 
-Una empresa recibe transferencias con glosas desordenadas ("TEF 76123450-1 FERRETERIA LOS ANDES FACT 1001") y debe asociarlas a facturas. Hoy suele hacerse a mano en Excel. Este proyecto automatiza lo evidente y señala lo ambiguo.
+1. **Cobrar con referencia.** Cada factura tiene una referencia de pago `F{folio}-{dv}` (por ejemplo `F1001-4`). El dígito verificador usa módulo 11, el mismo cálculo del RUT, así que un error de tipeo se detecta en vez de pagarle a otra factura. La pantalla de **Cobranza** arma, por cliente, un mensaje cortés con la tabla de facturas y la petición de copiar la referencia en la glosa.
+2. **Recibir.** Se carga la cartola (CSV). Los abonos idénticos se avisan como posible duplicado; no se eliminan, porque pueden ser dos pagos reales.
+3. **Conciliar.** Cada par (abono, facturas) recibe un puntaje de 0 a 100 a partir de reglas independientes; cada regla deja una razón en español. Se manejan pagos agrupados, parciales, con diferencia pequeña (tolerancia) y notas de crédito.
+4. **Revisar.** Una persona aprueba o rechaza lo dudoso. Todo queda en una bitácora que solo agrega; deshacer agrega una entrada inversa. "Aprobar y recordar pagador" guarda un alias para la próxima vez.
+5. **Medir.** `npm run eval` genera datos con respuesta conocida y mide cuántos "automático" fueron errores.
+
+![Revisión y bitácora](docs/revision.png)
 
 ## Cómo decide
 
-Cada par (pago, facturas) recibe un puntaje de 0 a 100 a partir de señales independientes, y cada señal deja una razón legible:
+Parte del principio contrario a la intuición: **ante la duda, "revisar", nunca "automático"**. Las tolerancias, los pagos parciales y los alias nunca producen "automático" por sí solos.
 
-| Señal | Puntos |
-|---|---|
-| Monto exacto (requisito: si no calza, no se propone) | 45 |
-| RUT válido (módulo 11) del cliente en la glosa | +30 |
-| Folio de la factura en la glosa | +20 |
-| Nombre del cliente en la glosa (sin tildes ni "SpA/Ltda") | hasta +15 |
-| Fecha dentro de 90 días de la emisión | +5 |
-| **Evidencia en contra**: la glosa nombra el folio de *otra* factura del mismo cliente que no está en el grupo propuesto | −25, y nunca es *Automático* |
+| Regla | Puntos | Notas |
+|---|---:|---|
+| Monto exacto (una factura) | +45 | Agrupado: +40 si la suma de varias facturas calza |
+| Monto con tolerancia | +40 | Solo una factura; bloquea "automático" |
+| Pago parcial | +30 | Exige RUT y folio en la glosa; bloquea "automático" |
+| RUT válido (módulo 11) del cliente en la glosa | +30 | Con o sin puntos y guion |
+| Referencia de pago válida (`F1001-4`) | +50 | Reemplaza al folio suelto (no se cuenta dos veces) |
+| Folio de la factura en la glosa | +20 | +15 en pagos agrupados |
+| Alias de pagador confirmado por una persona | +25 | Bloquea "automático" salvo que haya RUT, referencia o folio |
+| Nombre del cliente en la glosa | hasta +15 | Sin tildes ni "SpA/Ltda" |
+| Fecha dentro de 90 días de la emisión | +5 | |
+| Folio de *otra* factura del mismo cliente en la glosa | −25 | Bloquea "automático" |
+| Referencia válida de *otra* factura | −30 | Bloquea "automático" |
+| Referencia con dígito verificador inválido | 0 | Bloquea "automático" en todo el abono: "¿error de tipeo?" |
 
-Detalles de las señales:
+Además: si dos candidatos quedan a menos de 5 puntos, el resultado es "revisar" y la razón nombra al rival. El umbral automático (80 por defecto) es ajustable; bajo 55 no se propone nada.
 
-- **RUT**: se detecta con o sin puntos y guion, incluso pegado a letras (`RUT76123450-1`). Un número de 8-9 dígitos sin guion ni puntos solo cuenta como RUT si va precedido de `RUT`; si no, podría ser una cuenta u operación cuyo dígito verificador calza por azar.
-- **Folio**: se comparan las rachas de dígitos de la glosa, *después de quitar los RUT* y sin ceros a la izquierda, contra el folio. `F1001`, `FACT 1001` y `N°1001` calzan; `10010` no, y el folio `1` no calza con el `-1` de un RUT.
+### Cobranza
 
-- **Pagos agrupados**: un pago puede cubrir varias facturas del mismo cliente (se buscan combinaciones hasta 6 facturas).
-- **Asignación voraz por puntaje**: cada pago y cada factura se usan una sola vez.
-- **Ambigüedad**: si hay dos facturas idénticas del mismo cliente, el sistema no adivina; marca *Revisar*.
-- **Umbral ajustable**: desde el puntaje configurado es *Automático*; entre 55 y ese umbral, *Revisar*.
+- **No se cobra lo que quizá ya se pagó.** Una factura con un abono por revisar (o un parcial sin aprobar) queda fuera, con el motivo: "posible pago en revisión (abono del 05-11 por $1.428.000)".
+- **Antigüedad**: por vencer (hasta el día del vencimiento), 1–30, 31–60, 61–90 y más de 90 días.
+- **Prioridad explicable**: suma de saldo vencido × peso del tramo (1, 2, 3, 4) más la cantidad de facturas vencidas. Empate por RUT. La cuenta se muestra en pantalla.
 
-## Formatos de monto aceptados
-
-Los montos se interpretan como pesos enteros. Ante la duda se rechaza la fila (nunca se adivina):
-
-| Entrada | Resultado |
-|---|---|
-| `$1.234.567`, `1234567`, `-1.000` | 1234567, 1234567, −1000 |
-| `1.234.567,00` / `1,234,567.00` | 1234567 (con `.` y `,` el último separador es el decimal) |
-| `1190000.00` | 1190000 (1-2 dígitos tras el único separador: decimal) |
-| `1,190,000` / `1.190` | 1190000 / 1190 (exactamente 3 dígitos tras el separador: miles) |
-| `1.190.000,50`, `1190000.5` | rechazado: decimales distintos de 0 (CLP es entero) |
-| vacío, `$`, `1.23.456`, `12,3456` | rechazado |
-
-Las filas con monto rechazado no se convierten en movimientos ni facturas.
+![Cobranza](docs/cobranza.png)
 
 ## ¿Cómo sé que funciona?
 
-`npm run eval` genera abonos y facturas ficticios con la respuesta correcta conocida (nueve familias de casos: pago exacto, solo nombre truncado, RUT sin formato, folio suelto, montos repetidos, pagos agrupados, folio contradictorio, ruido bancario y terceros) y compara lo que decide el conciliador contra esa respuesta. El generador usa un PRNG propio con semilla, así que los números son reproducibles. Corre dentro de `npm test` y en CI, y falla si la precisión de los "auto" baja de 99 % o si la semilla 1 tiene algún "auto" equivocado.
+`npm run eval` genera abonos y facturas ficticios con la respuesta correcta conocida (14 familias de casos: exacto, nombre truncado, RUT sin formato, folio suelto, montos repetidos, agrupado, folio contradictorio, ruido bancario, terceros, parcial, nota de crédito, tolerancia, referencia y alias) y compara lo decidido contra esa respuesta. El generador usa un PRNG propio con semilla: los números son reproducibles. Falla si la precisión de los "automático" baja de 99 % o si la semilla 1 tiene algún "automático" equivocado.
 
 | Semilla | Abonos | Auto | Auto incorrectos | Precisión auto | Cobertura |
 |---|---:|---:|---:|---:|---:|
-| 1 | 300 | 124 | 0 | 100 % | 90 % |
-| 2 | 300 | 122 | 0 | 100 % | 90 % |
-| 3 | 300 | 127 | 0 | 100 % | 90 % |
+| 1 | 300 | 102 | 0 | 100 % | 88,0 % |
+| 2 | 300 | 103 | 0 | 100 % | 88,4 % |
+| 3 | 300 | 95 | 0 | 100 % | 88,8 % |
 
-El detalle por familia y las limitaciones conocidas están en [docs/metrics.md](docs/metrics.md). Ojo: son datos sintéticos; la precisión real con una cartola de verdad puede ser menor.
+Detalle por familia y limitaciones conocidas: [docs/metrics.md](docs/metrics.md). Son datos sintéticos; con una cartola real la precisión puede ser menor.
 
-## Decisiones de diseño
+## Decisiones
 
-- **Reglas explicables antes que un modelo**: en conciliación, quien revisa necesita saber el motivo, y un monto exacto + RUT es evidencia fuerte y barata. Un modelo de lenguaje podría añadirse *después* solo para los casos sin referencias, no para el camino principal.
-- **Núcleo sin dependencias** (`src/lib/core`): se prueba sin navegador y se reutiliza desde un backend (Rails, Node) o un job.
-- **Montos como enteros en CLP**, sin decimales, para evitar errores de coma flotante.
+Cada decisión de diseño que no venía especificada, con su contexto y la alternativa descartada, está en [docs/decisiones.md](docs/decisiones.md).
 
-## Limitaciones (a propósito)
+## Limitaciones
 
-- Solo abonos totales: no maneja pagos parciales ni notas de crédito.
-- Datos de ejemplo ficticios (empresas y RUT inventados pero con dígito verificador válido).
-- Sin base de datos: el siguiente paso natural es persistir movimientos y conciliaciones en PostgreSQL y recibir cartolas por API o webhook.
+- **Datos sintéticos.** La precisión medida es la de un mundo simulado por mí. No se probó con una cartola bancaria real.
+- **Sin servidor.** Los CSV y la bitácora se guardan en `localStorage` del navegador: no hay usuarios, ni respaldo, ni varias personas trabajando a la vez. Si se borra el almacenamiento, se pierde la bitácora.
+- **La cobranza no envía nada.** Solo arma el texto y lo copia; no integra correo ni WhatsApp.
+- **Cobertura de revisión.** Parte de lo que pasa por "revisar" lo decide una persona; con tolerancia activa, el caso de folio contradictorio puede proponer la factura equivocada (siempre en revisión). Detalle en `docs/metrics.md`.
+- **Un abono, un tipo de calce.** No concilia un abono que combine varias facturas con parciales o notas de crédito a la vez.
+- **Los alias dependen del nombre.** Dos pagadores con el mismo nombre se confundirían; por eso un alias nunca basta para "automático".
+- **Sin zonas horarias ni UF.** "Hoy" es la fecha local del navegador y todo es CLP entero.
 
 ## Probar
 
 ```bash
 npm install
-npm test          # pruebas del núcleo (Vitest)
+npm test          # pruebas (Vitest)
+npm run eval      # evaluación y docs/metrics.md
+npm run check     # tipos
 npm run dev       # http://localhost:5173
 ```
 
-Formatos CSV: `cartola.csv` (`fecha;glosa;monto`) y `facturas.csv` (`folio;rut;razon_social;monto;emision;vencimiento`). Ver `src/lib/data/`.
+Formatos CSV (separador `;`): cartola `fecha;glosa;monto` y facturas `folio;rut;razon_social;monto;emision;vencimiento;tipo_dte;saldo;folio_referencia`. Ver `src/lib/data/`. Los montos se leen como pesos enteros y, ante formato dudoso o decimales distintos de cero, la fila se rechaza en vez de adivinarse.
 
 ## Estructura
 
 ```
-src/lib/core/normalize.ts   RUT, montos, texto
-src/lib/core/reconcile.ts   puntaje, agrupación, asignación
-src/lib/core/csv.ts         lectura de cartola y facturas
-src/lib/core/*.test.ts      pruebas
-src/routes/+page.svelte     interfaz
+src/lib/core/       núcleo puro: normalize, csv, rules, reconcile, reference, alias, ids, review, audit, export, collections
+src/lib/eval/       generador sintético con semilla y métricas
+src/lib/persist.ts  lectura/escritura validada de localStorage
+src/lib/state.svelte.ts  estado compartido de la UI
+src/routes/         Conciliar (+page) y Cobranza (cobranza/+page)
 ```
