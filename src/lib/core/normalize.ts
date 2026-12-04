@@ -21,13 +21,46 @@ export function isValidRut(input: string): boolean {
 	return rutDv(r.slice(0, -1)) === r.slice(-1);
 }
 
-/** Busca RUTs válidos dentro de un texto libre (con o sin puntos y guion). */
-export function findRuts(text: string): string[] {
-	const out = new Set<string>();
-	for (const m of text.matchAll(/\b\d{1,2}\.?\d{3}\.?\d{3}-?[\dkK]\b/g)) {
-		if (isValidRut(m[0])) out.add(cleanRut(m[0]));
+interface RutHit {
+	start: number;
+	end: number;
+	rut: string; // limpio: "761234501"
+}
+
+/**
+ * RUT válidos (módulo 11) dentro de un texto libre.
+ * - Usa lookarounds (?<!\d)/(?!\d) en vez de \b: así "RUT76123450-1" se detecta
+ *   y un número más largo (cuenta, operación) no se corta en pedazos.
+ * - Con guion o con puntos basta el formato. Un número de 8-9 dígitos pelado
+ *   ("761234501") puede ser una cuenta u operación cuyo dígito verificador calza
+ *   por azar (~1 de cada 11), así que solo cuenta si va precedido de "RUT" (con espacios o ':').
+ */
+function rutHits(text: string): RutHit[] {
+	const hits: RutHit[] = [];
+	for (const m of text.matchAll(/(?<!\d)\d{1,2}\.?\d{3}\.?\d{3}-?[\dkK](?!\d)/g)) {
+		if (!isValidRut(m[0])) continue;
+		const start = m.index;
+		const bare = !/[.-]/.test(m[0]);
+		if (bare && !/rut[\s:]*$/i.test(text.slice(0, start))) continue;
+		hits.push({ start, end: start + m[0].length, rut: cleanRut(m[0]) });
 	}
-	return [...out];
+	return hits;
+}
+
+/** Busca RUTs válidos dentro de un texto libre (ver reglas en rutHits). */
+export function findRuts(text: string): string[] {
+	return [...new Set(rutHits(text).map((h) => h.rut))];
+}
+
+/** Devuelve el texto sin los RUT detectados (reemplazados por un espacio). */
+export function stripRuts(text: string): string {
+	let out = '';
+	let pos = 0;
+	for (const h of rutHits(text)) {
+		out += text.slice(pos, h.start) + ' ';
+		pos = h.end;
+	}
+	return out + text.slice(pos);
 }
 
 /** Minúsculas, sin tildes ni signos; deja letras y números separados por espacio. */
