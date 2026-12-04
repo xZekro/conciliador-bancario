@@ -26,3 +26,13 @@ Cada entrada: contexto, decisión y alternativa descartada.
 **Decisión:** PRNG mulberry32 escrito a mano (con prueba de valor conocido) y un generador por familias registradas, con montos únicos para que cada caso tenga una única respuesta salvo que la familia sea ambigua a propósito.
 **Descartada:** usar los CSV de demostración como conjunto de prueba: son pocos y los escribí a mano mirando cómo decide el sistema.
 
+
+## Tolerancia solo para una factura, con 0 por defecto en el núcleo
+**Contexto:** un abono con unos pesos de diferencia suele ser redondeo o UF, pero aceptar diferencias en grupos haría explotar las combinaciones y los falsos calces.
+**Decisión:** la tolerancia (en pesos) solo aplica a pagos de una factura, siempre bloquea "auto" y con 0 el comportamiento es idéntico al anterior. El núcleo usa 0; la interfaz parte en $5 para que se vea el caso de ejemplo; la evaluación corre con $10.
+**Descartada:** tolerancia porcentual o en grupos: un porcentaje deja pasar diferencias grandes en facturas grandes.
+
+## Notas de crédito y saldos
+**Contexto:** una NC rebaja la factura que referencia; cobrar el bruto sería pedir de más.
+**Decisión:** la NC descuenta del documento con el mismo RUT y folio de referencia, solo si es único y su monto cabe en el neto; si no, queda en "NC sin aplicar" y no descuenta nada. Los saldos incluyen lo propuesto (auto y revisar) para no ofrecer dos veces la misma plata. El abono parcial exige RUT y folio en la glosa, es siempre "revisar" y se propone a lo más uno por factura por corrida.
+**Descartada:** aplicar la NC por RUT y monto aproximado: sin referencia explícita es adivinar.

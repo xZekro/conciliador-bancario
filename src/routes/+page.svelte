@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { parseInvoices, parseMovements } from '../lib/core/csv';
+	import { formatClp as clp } from '../lib/core/normalize';
 	import { assign, candidates } from '../lib/core/reconcile';
 	import cartolaDemo from '../lib/data/cartola.csv?raw';
 	import facturasDemo from '../lib/data/facturas.csv?raw';
@@ -7,23 +8,26 @@
 	let cartola = $state(cartolaDemo);
 	let facturas = $state(facturasDemo);
 	let umbral = $state(80);
+	// Con 5 el caso de redondeo de los datos de ejemplo se ve; el núcleo usa 0 por defecto (monto exacto).
+	let tolerancia = $state(5);
 
 	const pm = $derived(parseMovements(cartola));
 	const pi = $derived(parseInvoices(facturas));
 	const movs = $derived(pm.rows);
 	const invs = $derived(pi.rows);
 	// Paso caro: solo depende de los datos. Mover el deslizador no lo recalcula.
-	const cands = $derived(candidates(movs, invs));
+	const cands = $derived(candidates(movs, invs, { tolerancia }));
 	// Paso barato: depende además del umbral.
-	const res = $derived(assign(cands, movs, invs, { autoThreshold: umbral }));
+	const res = $derived(assign(cands, movs, invs, { autoThreshold: umbral, tolerancia }));
 	const problems = $derived([
 		...pm.errors.map((e) => ({ file: 'Cartola', ...e })),
 		...pi.errors.map((e) => ({ file: 'Facturas', ...e }))
 	]);
 
-	const clp = (n: number) => '$' + n.toLocaleString('es-CL');
+	// Los ids salen de `res`, que se calcula a partir de movs e invs: la búsqueda siempre encuentra el elemento.
 	const mov = (id: string) => movs.find((m) => m.id === id)!;
 	const inv = (id: string) => invs.find((i) => i.id === id)!;
+	const TIPO: Record<string, string> = { exacto: 'Exacto', agrupado: 'Agrupado', parcial: 'Parcial', tolerancia: 'Tolerancia' };
 	const sum = (xs: { monto: number }[]) => xs.reduce((s, x) => s + x.monto, 0);
 	const conciliado = $derived(sum(res.matches.map((m) => mov(m.movementId))));
 	const auto = $derived(res.matches.filter((m) => m.status === 'auto').length);
@@ -55,6 +59,10 @@
 			Umbral automático: <b>{umbral}</b>
 			<input type="range" min="60" max="100" bind:value={umbral} />
 		</label>
+		<label>
+			Tolerancia de monto: <b>{clp(tolerancia)}</b>
+			<input type="range" min="0" max="50" bind:value={tolerancia} />
+		</label>
 	</section>
 
 	<div class="problems" role="status" aria-live="polite">
@@ -81,7 +89,7 @@
 			<thead>
 				<tr>
 					<th scope="col">Abono</th><th scope="col">Monto</th><th scope="col">Factura(s)</th>
-					<th scope="col">Puntaje</th><th scope="col">Estado</th><th scope="col">Por qué</th>
+					<th scope="col">Tipo</th><th scope="col">Puntaje</th><th scope="col">Estado</th><th scope="col">Por qué</th>
 				</tr>
 			</thead>
 			<tbody>
@@ -94,6 +102,7 @@
 								<div>#{inv(id).folio} · {inv(id).razonSocial}</div>
 							{/each}
 						</td>
+						<td>{TIPO[m.kind]}</td>
 						<td class="num">{m.score}</td>
 						<td><span class="badge {m.status}">{m.status === 'auto' ? 'Automático' : 'Revisar'}</span></td>
 						<td><ul>{#each m.reasons as r}<li>{r}</li>{/each}</ul></td>
@@ -113,8 +122,18 @@
 		<div>
 			<h2>Facturas pendientes ({res.unmatchedInvoices.length})</h2>
 			<ul class="plain">
-				{#each res.unmatchedInvoices as i (i.id)}<li>#{i.folio} · {clp(i.monto)} · {i.razonSocial}</li>{/each}
+				{#each res.unmatchedInvoices as i (i.id)}
+					<li>#{i.folio} · {clp(res.saldos[i.id])} por cobrar{#if res.saldos[i.id] !== i.monto} <small>(factura de {clp(i.monto)})</small>{/if} · {i.razonSocial}</li>
+				{/each}
 			</ul>
+			{#if res.ncSinAplicar.length > 0}
+				<h2>NC sin aplicar ({res.ncSinAplicar.length})</h2>
+				<ul class="plain">
+					{#each res.ncSinAplicar as n (n.id)}
+						<li>NC #{n.folio} · {clp(n.saldo)} · {n.razonSocial} · <small>{n.folioReferencia ? `no se encontró la factura ${n.folioReferencia} de este RUT con saldo suficiente` : 'sin folio de referencia'}</small></li>
+					{/each}
+				</ul>
+			{/if}
 		</div>
 	</div>
 </main>
