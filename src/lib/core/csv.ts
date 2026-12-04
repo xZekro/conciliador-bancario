@@ -1,3 +1,4 @@
+import { duplicateWarnings, invoiceId, movementIds } from './ids';
 import { isValidRut, parseClp, parseDate } from './normalize';
 import type { Invoice, Movement } from './types';
 
@@ -12,6 +13,8 @@ export interface Parsed<T> {
 	errors: RowError[];
 	/** Filas válidas que no son abonos (cargos): se ignoran a propósito, no son errores. */
 	skipped: number;
+	/** Avisos que no descartan filas (p. ej. abonos idénticos). */
+	warnings: string[];
 }
 
 interface CsvRow {
@@ -91,7 +94,7 @@ const missing = (what: string, aliases: string[]): RowError => ({
  * Una fila mala nunca lanza: queda en `errors` con su línea y motivo. Los cargos (monto ≤ 0) se cuentan en `skipped`.
  */
 export function parseMovements(text: string): Parsed<Movement> {
-	const out: Parsed<Movement> = { rows: [], errors: [], skipped: 0 };
+	const out: Parsed<Movement> = { rows: [], errors: [], skipped: 0, warnings: [] };
 	const t = table(text);
 	if (!t) return { ...out, errors: [{ line: 1, reason: 'el archivo está vacío' }] };
 	const cFecha = t.col(['fecha']);
@@ -121,8 +124,11 @@ export function parseMovements(text: string): Parsed<Movement> {
 		}
 		if (errs.length) return void out.errors.push({ line: r.line, reason: errs.join('; ') });
 		if (monto <= 0) return void out.skipped++;
-		out.rows.push({ id: `m${i + 1}`, fecha: fecha as string, glosa: cell(r, cGlosa), monto });
+		out.rows.push({ id: '', fecha: fecha as string, glosa: cell(r, cGlosa), monto });
 	});
+	const ids = movementIds(out.rows);
+	out.rows.forEach((r, i) => (r.id = ids[i]));
+	out.warnings.push(...duplicateWarnings(out.rows));
 	return out;
 }
 
@@ -131,7 +137,7 @@ export function parseMovements(text: string): Parsed<Movement> {
  * Opcionales: tipo_dte (33 por defecto), saldo (por defecto el monto) y folio_referencia.
  */
 export function parseInvoices(text: string): Parsed<Invoice> {
-	const out: Parsed<Invoice> = { rows: [], errors: [], skipped: 0 };
+	const out: Parsed<Invoice> = { rows: [], errors: [], skipped: 0, warnings: [] };
 	const t = table(text);
 	if (!t) return { ...out, errors: [{ line: 1, reason: 'el archivo está vacío' }] };
 	const c = {
@@ -182,7 +188,7 @@ export function parseInvoices(text: string): Parsed<Invoice> {
 		seen.set(key, r.line);
 		const ref = cell(r, c.ref);
 		out.rows.push({
-			id: `f${i + 1}`,
+			id: invoiceId({ rut, tipoDte: tipo as 33 | 34 | 61, folio }),
 			folio,
 			rut,
 			razonSocial: cell(r, c.razon),

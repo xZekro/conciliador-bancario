@@ -32,7 +32,7 @@ describe('parseMovements', () => {
 	])('normaliza la fecha de %j', (csv, iso) => {
 		const r = parseMovements(csv);
 		expect(r.errors).toEqual([]);
-		expect(r.rows).toEqual([{ id: 'm1', fecha: iso, glosa: 'TEF A', monto: 1000 }]);
+		expect(r.rows).toEqual([{ id: expect.stringMatching(/^m_[0-9a-f]{8}$/), fecha: iso, glosa: 'TEF A', monto: 1000 }]);
 	});
 	it('una fecha inexistente es un error con su línea, no una excepción', () => {
 		const r = parseMovements('fecha;glosa;monto\n2026-11-05;OK;100\n31/02/2026;MAL;200\n');
